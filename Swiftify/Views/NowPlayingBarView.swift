@@ -110,6 +110,10 @@ struct NowPlayingBarView: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 16)
+        // Over the glass the bar's labels went rainbow-fringed on a 1x display: CoreText
+        // subpixel-smooths them against a backdrop the capsule only partly covers. One
+        // composited layer gives them greyscale smoothing, as the system does on glass.
+        .compositingGroup()
     }
 
     private var trailingControls: some View {

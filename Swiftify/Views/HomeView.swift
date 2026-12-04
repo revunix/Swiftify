@@ -2,16 +2,21 @@
 //  HomeView.swift
 //  Swiftify
 //
-//  The start page: what was played last, the listener's top tracks and artists, and playlists.
+//  The start page: a featured band over shelves of covers, then the listener's own charts.
 //
 
 import SwiftUI
 
-/// Home, in the redesign's four sections (`plans/done/redesign-home.md`).
+/// Home, in Music's shape: one featured band, then Spotify's own shelves as rows of large covers,
+/// then the top tracks and artists over a range and the library's playlists.
 ///
-/// "Zuletzt gehört" is one shelf of Spotify's own `home` page, the one that lists the contexts
-/// last played; the top tracks and artists come from `userTopContent`, a range at a time; the
-/// playlists are the library's.
+/// **The shelves are Spotify's `home` response, whole.** The page used to draw one of them, the
+/// contexts last played, beside the charts; the rest — mixes, radio, "More like …" — are what a
+/// music client's home is made of, and they arrive with entities already in the store. The
+/// untitled ones are dropped: Spotify answers with a heading-less "shorts" shelf, and a row of
+/// covers with nothing above it reads as a bug rather than as a section. The rest are one row per
+/// heading category (`HomeShelfRows`), and the contexts last played come first, as Music's own
+/// home leads with what was played last.
 struct HomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(HomeService.self) private var homeService
@@ -25,22 +30,22 @@ struct HomeView: View {
 
     /// How many playlists the row shows; "Alle anzeigen" opens the rest.
     private static let playlistLimit = 9
-    /// The handoff's card side on this page; artists' are 130.
-    private static let cardSize: CGFloat = 150
+    /// Music's cover cards: five fill a wide window, and the sixth peeks in from the edge.
+    private static let cardSize: CGFloat = 210
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text("nav.startpage")
-                    .font(.system(size: 30, weight: .bold))
-                    .padding(.horizontal, 28)
-                    .padding(.top, 10)
-                    .padding(.bottom, 2)
+                if let featured = featuredItem {
+                    HomeFeaturedBanner(item: featured)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 12)
+                }
 
-                if let recent = store.recentlyPlayedSection {
-                    SectionHeader(Text("home.recently_played"))
+                ForEach(shelves) { section in
+                    SectionHeader(sectionTitle(for: section))
                     CardRow {
-                        ForEach(recent.items) { item in
+                        ForEach(section.items) { item in
                             card(for: item)
                         }
                     }
@@ -70,7 +75,7 @@ struct HomeView: View {
                     SectionHeader(Text("home.top_artists"))
                     CardRow {
                         ForEach(topArtists) { artist in
-                            ArtistCard(artist: artist, size: 130)
+                            ArtistCard(artist: artist, size: Self.cardSize)
                         }
                     }
                 }
@@ -110,6 +115,33 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - Shelves
+
+    /// The page's rows: Spotify's shelves, one per heading category, the contexts last played
+    /// first.
+    private var shelves: [HomeSection] {
+        HomeShelfRows.rows(from: store.homeSections)
+    }
+
+    /// **Spotify's own heading, except for the recents shelf.** Spotify localizes a shelf's title
+    /// to the account's language, but the same shelf answers as "Zuletzt", "Recents" and
+    /// "Zuletzt gehört" depending on which client asked; the app's key names it the same way
+    /// every time.
+    private func sectionTitle(for section: HomeSection) -> Text {
+        section.isRecentlyPlayed ? Text("home.recently_played") : Text(section.title ?? "")
+    }
+
+    /// The banner's subject: the first cover on the page, which is the context Spotify would have
+    /// played next. An artist has no page the banner can open, so it is passed over.
+    private var featuredItem: HomeItem? {
+        shelves.lazy.flatMap(\.items).first { item in
+            switch item {
+            case .album, .playlist: true
+            case .artist: false
+            }
+        }
+    }
+
     /// Loads the picker's range, and remembers when that left it absent: a failed load stores
     /// nothing, and the section would otherwise wait forever.
     private func loadTopContent() async {
@@ -120,7 +152,7 @@ struct HomeView: View {
         topContentFailed = store.topContent[range] == nil
     }
 
-    // MARK: - Sections
+    // MARK: - Cards
 
     /// An id with no entity draws nothing: the shelf is stored as ids, and a card cannot be drawn
     /// from one alone.
@@ -247,6 +279,194 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 60)
+    }
+}
+
+// MARK: - The page's rows
+
+/// Spotify's shelves as the page draws them: one row per heading category.
+///
+/// **The page arrives exploded.** `home` sends a shelf per item, several of them under one
+/// heading — 30 shelves carried 13 one-card ones, "Made for you" four times — and a shelf about
+/// one artist names it at the end of its heading ("More like Dr Donk", "For fans of
+/// Lekkerfaces"), so a whole category becomes a column of one-card rows. Shelves sharing a
+/// heading are one row, and so are those whose headings differ only by that name: the covers say
+/// whose they are.
+enum HomeShelfRows {
+    /// The rows to draw, in the order the page first showed them, with the contexts last played
+    /// first when the response has them.
+    static func rows(from sections: [HomeSection]) -> [HomeSection] {
+        let rows = merged(sections.filter { !($0.title ?? "").isEmpty })
+        guard let index = rows.firstIndex(where: \.isRecentlyPlayed) else { return rows }
+
+        var ordered = rows
+        ordered.insert(ordered.remove(at: index), at: 0)
+        return ordered
+    }
+
+    private static func merged(_ sections: [HomeSection]) -> [HomeSection] {
+        struct Row {
+            let key: String
+            var title: String
+            var items: [HomeItem]
+            let isRecentlyPlayed: Bool
+        }
+
+        var rows: [Row] = []
+        for section in sections {
+            let title = section.title ?? ""
+            let key = category(of: title)
+
+            guard let index = rows.firstIndex(where: { $0.key == key }) else {
+                rows.append(Row(key: key, title: title, items: section.items, isRecentlyPlayed: section.isRecentlyPlayed))
+                continue
+            }
+
+            // The same entity can sit on two shelves Spotify split by kind; a row shows it once.
+            for item in section.items where !rows[index].items.contains(item) {
+                rows[index].items.append(item)
+            }
+            // The heading it came in with named one artist; the row takes the shared part instead.
+            if rows[index].title != key {
+                rows[index].title = key + " …"
+            }
+        }
+
+        return rows.map {
+            // Keyed by the category rather than by a Spotify section: a row can be several of them,
+            // and the key is what survives a refresh of the page.
+            HomeSection(id: "shelf:\($0.key)", title: $0.title, items: $0.items, isRecentlyPlayed: $0.isRecentlyPlayed)
+        }
+    }
+
+    /// The part of a heading its siblings share: the name at its end taken off, when what is left
+    /// still ends in a lowercase word.
+    ///
+    /// "More like Dr Donk" and "More like Digital Mindz" become "More like"; "For fans of …"
+    /// likewise. A heading whose trailing words are capitalized for their own reason — "It's New
+    /// Music Friday!" — keeps its whole self, so the guess cannot join two shelves Spotify meant
+    /// apart. And "Made for you" is not joined to "Made For revunix", whose name is not
+    /// capitalized.
+    static func category(of title: String) -> String {
+        let words = title.split(separator: " ")
+        var shared = words
+        while shared.count > 1, let last = shared.last, last.first?.isUppercase == true {
+            shared.removeLast()
+        }
+
+        guard shared.count < words.count,
+              let last = shared.last,
+              last.first?.isLowercase == true
+        else {
+            return title
+        }
+        return shared.joined(separator: " ")
+    }
+}
+
+// MARK: - Featured banner
+
+/// The page's featured band, as Music's home has one: the cover large at the right on the colour
+/// it gives (`CoverPalette`, as a detail page's header does), its name at the left, and the whole
+/// band opening what it shows.
+private struct HomeFeaturedBanner: View {
+    let item: HomeItem
+
+    @Environment(AppStore.self) private var store
+    @Environment(NavigationCoordinator.self) private var navigationCoordinator
+    /// Read from the cover; the band falls back to the theme's own fill until it arrives or if it
+    /// cannot be read at all.
+    @State private var tint: Color?
+
+    private static let height: CGFloat = 280
+    private static let artSize: CGFloat = 220
+    private static let artworkShape = AnyShape(.rect(cornerRadius: 10))
+
+    var body: some View {
+        if let featured {
+            Button(action: open) {
+                HStack(spacing: 28) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(featured.name)
+                            .font(.system(size: 34, weight: .bold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(featured.detail)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Artwork(
+                        images: featured.images,
+                        size: Self.artSize,
+                        shape: Self.artworkShape,
+                        symbol: "music.note",
+                        symbolFont: .system(size: 56),
+                    )
+                    .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+                }
+                .padding(.horizontal, 32)
+                .frame(maxWidth: .infinity, minHeight: Self.height)
+                .background(background)
+                .clipShape(.rect(cornerRadius: 16))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .task(id: featured.images) {
+                tint = await CoverPalette.tint(for: featured.images, points: Self.artSize)
+            }
+        }
+    }
+
+    private var background: some View {
+        ZStack {
+            Rectangle()
+                .fill(.quaternary)
+            if let tint {
+                LinearGradient(
+                    colors: [tint.opacity(0.55), tint.opacity(0.12)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing,
+                )
+            }
+        }
+    }
+
+    /// What the banner shows. An artist has no page here to open, so it draws nothing.
+    private struct Featured {
+        let name: String
+        let images: ImageSet
+        let detail: String
+    }
+
+    private var featured: Featured? {
+        switch item {
+        case let .album(id):
+            store.albums[id].map { Featured(name: $0.name, images: $0.images, detail: $0.artistName) }
+        case let .playlist(id):
+            store.playlists[id].map {
+                Featured(
+                    name: $0.name,
+                    images: $0.images,
+                    detail: localizedTextString("metadata.by_owner", $0.ownerName),
+                )
+            }
+        case .artist:
+            nil
+        }
+    }
+
+    private func open() {
+        switch item {
+        case let .album(id):
+            navigationCoordinator.navigateToAlbumSection(albumId: id)
+        case let .playlist(id):
+            navigationCoordinator.navigateToPlaylistSection(playlistId: id)
+        case .artist:
+            break
+        }
     }
 }
 

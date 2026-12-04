@@ -133,6 +133,11 @@ final class HomeService {
 
             try Task.checkCancellation()
 
+            // One line naming the shelves and their sizes: what the page draws is Spotify's to
+            // change, and a row that reads wrong is usually a shelf that arrived differently.
+            let shelves = page.sections.map { "\($0.title ?? "(untitled)")(\($0.items.count))" }
+            debugLog("HomeService", "Shelves: \(shelves.joined(separator: " · "))")
+
             // Entities before shelves: a shelf holds ids, and an id the store has no entity for
             // is a card that cannot draw.
             store.upsertAlbums(page.albums)

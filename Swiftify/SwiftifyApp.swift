@@ -135,9 +135,12 @@ struct SwiftifyApp: App {
         }
 
         Settings {
-            PreferencesView(sessions: auth?.sessions)
+            PreferencesView(sessions: auth?.sessions, auth: auth)
                 .preferredColorScheme(colorScheme)
         }
+        .defaultSize(width: 620, height: 610)
+
+
     }
 
     private func mainWindow(auth: AuthViewModel) -> some View {

@@ -100,11 +100,6 @@ final class AppStore {
     var homeErrorMessage: String?
     var hasLoadedHome = false
 
-    /// The start page's "Zuletzt gehört": the home shelf of the contexts last played.
-    var recentlyPlayedSection: HomeSection? {
-        homeSections.first(where: \.isRecentlyPlayed)
-    }
-
     /// The listener's top tracks and artists, by time range, as ids. A range is absent until it
     /// has been loaded, and replaced whole by each load.
     private(set) var topContent: [TopContentRange: TopContent] = [:]
