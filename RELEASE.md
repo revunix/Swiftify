@@ -1,6 +1,6 @@
-# Spotifly Release Process
+# Swiftify Release Process
 
-This document describes how to create and publish a new release of Spotifly.
+This document describes how to create and publish a new release of Swiftify.
 
 ## Prerequisites
 
@@ -15,8 +15,8 @@ This document describes how to create and publish a new release of Spotifly.
 
 In Xcode:
 1. Open the project in Xcode
-2. Select the **Spotifly** project in the navigator
-3. Select the **Spotifly** target
+2. Select the **Swiftify** project in the navigator
+3. Select the **Swiftify** target
 4. Go to the **General** tab
 5. Update the **Version** field (e.g., `1.0`, `1.1`, `2.0`)
 6. The **Build** number can stay the same or be incremented
@@ -64,7 +64,7 @@ The script will pause at each step and provide clear instructions:
 - Click **Distribute App** again
 - Choose **Developer ID**
 - Choose **Export** (NOT Upload this time)
-- Export to `~/Desktop/Spotifly-Export`
+- Export to `~/Desktop/Swiftify-Export`
 
 ### 5. Automatic Completion
 
@@ -97,7 +97,7 @@ brew install ralph/spotifly/spotifly
 - **Notarization**: Notarized by Apple (no Gatekeeper warnings!)
 - **Optimizations**: Full compiler optimizations enabled
 - **Architecture**: arm64 only (Apple Silicon)
-- **ZIP file**: Contains notarized `Spotifly.app` bundle
+- **ZIP file**: Contains notarized `Swiftify.app` bundle
 - **Location**: `ralph/homebrew-spotifly` releases (NOT the source code repo)
 
 ## Replacing an Existing Release
@@ -138,8 +138,8 @@ brew install ralph/spotifly/spotifly
 - If it fails, check the email associated with your Apple Developer account for details
 
 **"Exported app not found"**
-- Make sure you exported to `~/Desktop/Spotifly-Export`
-- The script looks for `Spotifly.app` in this exact location
+- Make sure you exported to `~/Desktop/Swiftify-Export`
+- The script looks for `Swiftify.app` in this exact location
 
 **Verification failed**
 - The script verifies the app is properly notarized using `spctl`
@@ -178,5 +178,5 @@ the bundle: the app downloads it from Spotify when the user sets it up.
 ## Notes
 
 - The release script expects the homebrew-spotifly repository at `~/code/spotifly/homebrew-spotifly`
-- Exported apps are saved to `~/Desktop/Spotifly-Export` and cleaned up after upload
+- Exported apps are saved to `~/Desktop/Swiftify-Export` and cleaned up after upload
 - Both the source repo and homebrew-spotifly repo must have clean working directories

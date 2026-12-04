@@ -1,0 +1,22 @@
+//
+//  SwiftifyUITests.swift
+//  SwiftifyUITests
+//
+//  Created by Ralph von der Heyden on 30.12.25.
+//
+
+import XCTest
+
+final class SwiftifyUITests: XCTestCase {
+    override func setUpWithError() throws {
+        // In UI tests it is usually best to stop immediately when a failure occurs.
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testLaunchPerformance() {
+        measure(metrics: [XCTApplicationLaunchMetric()]) {
+            XCUIApplication().launch()
+        }
+    }
+}

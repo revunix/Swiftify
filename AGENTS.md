@@ -1,4 +1,4 @@
-# Spotifly
+# Swiftify
 
 Spotify client for macOS (and maybe later iPad and iOS).
 
@@ -11,8 +11,8 @@ Spotify client for macOS (and maybe later iPad and iOS).
   visionOS are listed at 27 too)
 - **UI Framework**: SwiftUI
 - **Playback and Spotify Connect**: Spotify's Soloist plays, run as a child process by
-  `Spotifly/Soloist/SoloistEngine.swift` and set up in Settings → Playback with a key from
-  Spotify's Soloist dashboard. Connect is Swift, in `Spotifly/SwiftLibrespot/`, ported from
+  `Swiftify/Soloist/SoloistEngine.swift` and set up in Settings → Playback with a key from
+  Spotify's Soloist dashboard. Connect is Swift, in `Swiftify/SwiftLibrespot/`, ported from
   librespot, which is where its type names come from: a hidden device that mirrors the
   cluster and plays nothing. Plays and commands go over connect-state
   (`PartnerAPI/SpclientAPI.swift`). `DEVELOPMENT.md` has the architecture.
@@ -229,7 +229,7 @@ Connect state transitions come from the modules that own them, so narrowing a ru
 filtering on the module prefix:
 
 ```bash
-./path/to/Spotifly.app/Contents/MacOS/Spotifly 2>&1 \
+./path/to/Swiftify.app/Contents/MacOS/Swiftify 2>&1 \
   | grep -E 'SpircController|DealerConnection|LibrespotSession|Soloist'
 ```
 
@@ -300,6 +300,6 @@ After `/release`, you must:
 ### About homebrew-spotifly
 
 The `../homebrew-spotifly` repo is temporary scaffolding for the Homebrew tap. Once the app is accepted into official Homebrew, it will be deleted. Until then:
-- Releases are published to **this repo** (ralph/Spotifly)
+- Releases are published to **this repo** (revunix/Swiftify)
 - The homebrew-spotifly repo only contains the tap's cask and a user-facing changelog
 - Both changelogs are updated during `/release`

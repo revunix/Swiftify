@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Spotifly Release Script
+# Swiftify Release Script
 # Creates a notarized build and publishes it to GitHub Releases
 #
 # USAGE:
@@ -26,12 +26,12 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-echo -e "${GREEN}Spotifly Release Script${NC}"
+echo -e "${GREEN}Swiftify Release Script${NC}"
 echo "======================="
 
 # Get current version from Xcode project
-MARKETING_VERSION=$(xcodebuild -showBuildSettings -scheme Spotifly 2>/dev/null | grep "MARKETING_VERSION" | head -1 | awk '{print $3}')
-BUILD_NUMBER=$(xcodebuild -showBuildSettings -scheme Spotifly 2>/dev/null | grep "CURRENT_PROJECT_VERSION" | head -1 | awk '{print $3}')
+MARKETING_VERSION=$(xcodebuild -showBuildSettings -scheme Swiftify 2>/dev/null | grep "MARKETING_VERSION" | head -1 | awk '{print $3}')
+BUILD_NUMBER=$(xcodebuild -showBuildSettings -scheme Swiftify 2>/dev/null | grep "CURRENT_PROJECT_VERSION" | head -1 | awk '{print $3}')
 VERSION="${MARKETING_VERSION}"
 
 echo -e "\n${YELLOW}Current version: ${VERSION}${NC}"
@@ -52,7 +52,7 @@ if gh release view "v${VERSION}" --repo ralph/spotifly &> /dev/null; then
 fi
 
 # Export location for the notarized app
-EXPORT_DIR="$HOME/Desktop/Spotifly-Export"
+EXPORT_DIR="$HOME/Desktop/Swiftify-Export"
 
 echo -e "\n${BLUE}════════════════════════════════════════════════════════${NC}"
 echo -e "${BLUE}  XCODE NOTARIZATION WORKFLOW${NC}"
@@ -85,7 +85,7 @@ echo -e "${BLUE}═════════════════════�
 read -p "Press Enter when all steps are complete and app is exported..."
 
 # Find the exported app
-APP_PATH="${EXPORT_DIR}/Spotifly.app"
+APP_PATH="${EXPORT_DIR}/Swiftify.app"
 
 if [ ! -d "$APP_PATH" ]; then
     echo -e "${RED}Error: Exported app not found at ${APP_PATH}${NC}"
@@ -110,11 +110,11 @@ else
 fi
 
 # Create zip archive
-ZIP_NAME="Spotifly-${VERSION}.zip"
+ZIP_NAME="Swiftify-${VERSION}.zip"
 echo -e "\n${YELLOW}Creating archive: ${ZIP_NAME}${NC}"
 
 cd "$EXPORT_DIR"
-zip -r -q "${OLDPWD}/${ZIP_NAME}" Spotifly.app
+zip -r -q "${OLDPWD}/${ZIP_NAME}" Swiftify.app
 cd "${OLDPWD}"
 
 # Calculate SHA256 for Homebrew formula
@@ -148,7 +148,7 @@ echo -e "\n${YELLOW}Creating GitHub release v${VERSION} on ralph/spotifly...${NC
 
 gh release create "v${VERSION}" \
     "${ZIP_NAME}" \
-    --title "Spotifly ${VERSION}" \
+    --title "Swiftify ${VERSION}" \
     --notes "## What's New
 
 ${CHANGELOG_ENTRY}
@@ -156,7 +156,7 @@ ${CHANGELOG_ENTRY}
 ## Download and Install
 
 - **Homebrew**: \`brew install ralph/spotifly/spotifly\`
-- **Manual**: Download Spotifly-${VERSION}.zip, extract, and move to Applications
+- **Manual**: Download Swiftify-${VERSION}.zip, extract, and move to Applications
 
 **Note:** This version is signed and notarized with Apple Developer ID. No Gatekeeper warnings!
 
@@ -169,7 +169,7 @@ gh release delete "v${VERSION}" --yes --repo ralph/homebrew-spotifly 2>/dev/null
 
 gh release create "v${VERSION}" \
     "${ZIP_NAME}" \
-    --title "Spotifly ${VERSION}" \
+    --title "Swiftify ${VERSION}" \
     --notes "## What's New
 
 ${CHANGELOG_ENTRY}
@@ -177,7 +177,7 @@ ${CHANGELOG_ENTRY}
 ## Download and Install
 
 - **Homebrew**: \`brew install ralph/spotifly/spotifly\`
-- **Manual**: Download Spotifly-${VERSION}.zip, extract, and move to Applications
+- **Manual**: Download Swiftify-${VERSION}.zip, extract, and move to Applications
 
 **Note:** This version is signed and notarized with Apple Developer ID. No Gatekeeper warnings!
 
@@ -186,7 +186,7 @@ ${CHANGELOG_ENTRY}
 
 # Update 'latest' tag on both repos
 echo -e "${YELLOW}Updating 'latest' tag...${NC}"
-cp "${ZIP_NAME}" "Spotifly-latest.zip"
+cp "${ZIP_NAME}" "Swiftify-latest.zip"
 
 # Main repo
 # The tag has to go with the release: deleting a release leaves its tag behind, and
@@ -198,8 +198,8 @@ gh release delete latest --yes --repo ralph/spotifly 2>/dev/null || true
 gh api -X DELETE repos/ralph/spotifly/git/refs/tags/latest &>/dev/null || true
 gh release create latest \
     "${ZIP_NAME}" \
-    --title "Spotifly (Latest)" \
-    --notes "Latest stable release of Spotifly (v${VERSION})
+    --title "Swiftify (Latest)" \
+    --notes "Latest stable release of Swiftify (v${VERSION})
 
 ## What's New
 
@@ -208,19 +208,19 @@ ${CHANGELOG_ENTRY}
 ## Download and Install
 
 - **Homebrew**: \`brew install ralph/spotifly/spotifly\`
-- **Manual**: Download Spotifly-latest.zip, extract, and move to Applications
+- **Manual**: Download Swiftify-latest.zip, extract, and move to Applications
 
 [Full Changelog](https://github.com/ralph/spotifly/blob/main/CHANGELOG.md) · [All Releases](https://github.com/ralph/spotifly/releases)" \
     --repo ralph/spotifly
-gh release upload latest "Spotifly-latest.zip" --clobber --repo ralph/spotifly
+gh release upload latest "Swiftify-latest.zip" --clobber --repo ralph/spotifly
 
 # homebrew-spotifly (temporary)
 gh release delete latest --yes --repo ralph/homebrew-spotifly 2>/dev/null || true
 gh api -X DELETE repos/ralph/homebrew-spotifly/git/refs/tags/latest &>/dev/null || true
 gh release create latest \
     "${ZIP_NAME}" \
-    --title "Spotifly (Latest)" \
-    --notes "Latest stable release of Spotifly (v${VERSION})
+    --title "Swiftify (Latest)" \
+    --notes "Latest stable release of Swiftify (v${VERSION})
 
 ## What's New
 
@@ -229,11 +229,11 @@ ${CHANGELOG_ENTRY}
 ## Download and Install
 
 - **Homebrew**: \`brew install ralph/spotifly/spotifly\`
-- **Manual**: Download Spotifly-latest.zip, extract, and move to Applications
+- **Manual**: Download Swiftify-latest.zip, extract, and move to Applications
 
 [Full Changelog](https://github.com/ralph/spotifly/blob/main/CHANGELOG.md) · [All Releases](https://github.com/ralph/spotifly/releases)" \
     --repo ralph/homebrew-spotifly
-gh release upload latest "Spotifly-latest.zip" --clobber --repo ralph/homebrew-spotifly
+gh release upload latest "Swiftify-latest.zip" --clobber --repo ralph/homebrew-spotifly
 
 echo -e "\n${GREEN}Releases created successfully on both repos!${NC}"
 echo ""
@@ -254,7 +254,7 @@ if [ -d "$HOMEBREW_TAP_DIR" ] && [ -f "$CASK_FILE" ]; then
     # Commit and push changes
     cd "$HOMEBREW_TAP_DIR"
     git add Casks/spotifly.rb
-    git commit -m "Update Spotifly to version ${VERSION}"
+    git commit -m "Update Swiftify to version ${VERSION}"
     git push
 
     echo -e "${GREEN}Homebrew formula updated and pushed!${NC}"
@@ -268,7 +268,7 @@ else
 fi
 
 # Clean up
-rm -f "${ZIP_NAME}" "Spotifly-latest.zip"
+rm -f "${ZIP_NAME}" "Swiftify-latest.zip"
 
 echo -e "\n${GREEN}✓ Release complete!${NC}"
 echo -e "\nUsers can now install with:"

@@ -1,6 +1,6 @@
 # Release Command
 
-Release a new version of Spotifly.
+Release a new version of Swiftify.
 
 ## Arguments
 - `version`: The version number to release (e.g., `1.1.5`)
@@ -16,7 +16,7 @@ Release a new version of Spotifly.
    - Keep `## [Unreleased]` header (now empty) at the top
 
 3. **Bump version in Xcode project**:
-   - Update all `MARKETING_VERSION` entries in `Spotifly.xcodeproj/project.pbxproj` to the new version
+   - Update all `MARKETING_VERSION` entries in `Swiftify.xcodeproj/project.pbxproj` to the new version
 
 4. **Update ../homebrew-spotifly/CHANGELOG.md** (temporary, until app is in official Homebrew):
    - Add a new version section with today's date
@@ -27,12 +27,12 @@ Release a new version of Spotifly.
    - Add the version link at the bottom of the file
 
 5. **Commit both repos**:
-   - In this repo: `git add CHANGELOG.md Spotifly.xcodeproj/project.pbxproj && git commit -m "Bump version to [version]"`
+   - In this repo: `git add CHANGELOG.md Swiftify.xcodeproj/project.pbxproj && git commit -m "Bump version to [version]"`
    - In ../homebrew-spotifly: `git add CHANGELOG.md && git commit -m "Add v[version] to changelog"`
 
 6. **Report and remind user**:
    - Show what was done
    - Remind them to:
      1. Push both repos
-     2. Create a GitHub Release in **this repo** (ralph/Spotifly) with the built .zip artifact
+     2. Create a GitHub Release in **this repo** (ralph/Swiftify) with the built .zip artifact
      3. Update the cask in homebrew-spotifly, `Casks/spotifly.rb`: its `version` and `sha256` (the URL follows the version)

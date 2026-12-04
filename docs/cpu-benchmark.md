@@ -1,11 +1,11 @@
 # CPU benchmark: librespot (1.2.7) and the Swift stack
 
-**Obsolete.** This measured Spotifly's built-in player, which was removed in #232. Spotify's
+**Obsolete.** This measured Swiftify's built-in player, which was removed in #232. Spotify's
 Soloist now plays, in its own process. The scripts in `docs/cpu-benchmark/` were removed with
 the player; git history has them (`git log -- docs/cpu-benchmark`). This file stays as the
 record of what was measured.
 
-Measured on 2026-09-27, to see where Spotifly's CPU goes on the `swift-librespot`
+Measured on 2026-09-27, to see where Swiftify's CPU goes on the `swift-librespot`
 branch and how that compares with the last release built on librespot. Nothing like
 this had been recorded before: the only earlier figure is the changelog's relative
 "~94% fewer active CPU samples than 1.2.2" for 1.2.3.
@@ -29,7 +29,7 @@ cost down by another third, to no idle wakeups at all. See
 ## Setup
 
 - Apple M4, macOS 27.0, Release builds only.
-- **Before:** Spotifly 1.2.7 from `/Applications` — the notarized release of
+- **Before:** Swiftify 1.2.7 from `/Applications` — the notarized release of
   2026-08-14, identical to the latest GitHub release; librespot in Rust, symphonia
   decoding Vorbis. It sends PCM to the same Swift `AudioRenderer`
   (`AVSampleBufferAudioRenderer`) the branch uses.
@@ -37,7 +37,7 @@ cost down by another third, to no idle wakeups at all. See
   Spatial Audio in), then the same plus the fixes below (`283fde8`), and at 12:07 with
   the renderer fed by its callback (`5c00231`).
 - The same album throughout (Brian Fallon, *Not Bad for New Jersey*) at the default
-  Normal quality (160 kbps), started on Spotifly from the web player over Connect.
+  Normal quality (160 kbps), started on Swiftify from the web player over Connect.
 - Output device: the LG UltraFine display's USB audio at 48 kHz, checked at 10:42;
   not recorded before that. Times below are when each run's CPU window ended.
 
@@ -61,7 +61,7 @@ decryption on their own.
 
 Things that bit:
 
-- `pgrep -f` also matches the shell that launched the app. Use `pgrep -x Spotifly`.
+- `pgrep -f` also matches the shell that launched the app. Use `pgrep -x Swiftify`.
 - The release is signed with a Developer ID and local builds with a development
   certificate, so whichever one runs second makes macOS ask whether it may use the
   other's data container, and it waits on that alert with no CPU at all.
@@ -100,7 +100,7 @@ Split from the Time Profiler, in ms on CPU per 30 s:
 Core Audio does not always do its output work on the same threads: in the 10:41 run
 the HAL I/O thread did 8 ms and GCD worker threads did the AudioQueue callbacks
 instead. Its share is the biggest one either way, and it is the part that moves
-between runs, so no Spotifly code change is behind the spread in the first table.
+between runs, so no Swiftify code change is behind the spread in the first table.
 
 ### Paused
 
@@ -117,7 +117,7 @@ page loading; its trace (0.56%) is the better figure. Nearly all of it, as in 1.
 is the main thread: 158 ms per 30 s for `ac4faaf` and 128 ms for 1.2.7, against 47 ms
 with the fix.
 
-`coreaudiod` sits at 3.3–3.7% with Spotifly paused, so that much comes from other
+`coreaudiod` sits at 3.3–3.7% with Swiftify paused, so that much comes from other
 clients; playback adds 0–3.5 points on top.
 
 ### Decoding and decryption on their own
