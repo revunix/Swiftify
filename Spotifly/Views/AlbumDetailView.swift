@@ -18,6 +18,9 @@ struct AlbumDetailView: View {
     @State private var isLoading = false
     @State private var failure: LoadFailure?
     @State private var showRemoveConfirmation = false
+    @State private var selectedRowId: String?
+    @State private var newPlaylistTrackId: String?
+    @State private var infoRow: TrackTableRow?
 
     /// The album from the store — the only copy. Whatever a load puts there shows
     /// up here, including a load whose original view was torn down mid-flight.
@@ -58,44 +61,98 @@ struct AlbumDetailView: View {
     }
 
     private func albumContent(_ album: Album) -> some View {
-        // Looked up once per redraw, for the header and the table both.
+        // Looked up once per redraw, for the header and the list both.
         let tracks = tracks
+        let rows = tracks.enumerated().map {
+            TrackTableRow(id: "\($0.offset)", number: $0.offset + 1, track: $0.element)
+        }
 
-        return VStack(spacing: 0) {
-            header(album, tracks: tracks)
+        return GeometryReader { proxy in
+            let columns = TrackColumns(width: proxy.size.width)
 
-            if isLoading, tracks.isEmpty {
-                ProgressView("loading.tracks")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let failure, tracks.isEmpty {
-                InlineLoadError(failure: failure) { await loadAlbum() }
-                    .frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                // A failed save or removal over the tracks there are.
-                if let failure {
-                    InlineLoadError(failure: failure) { await loadAlbum() }
-                        .padding(.bottom, 8)
-                }
-                TrackTable(
-                    rows: tracks.enumerated().map { TrackTableRow(id: "\($0.offset)", number: $0.offset + 1, track: $0.element) },
-                    currentSection: .albums,
-                    selectionId: albumId,
-                    // An album is read in its own order.
-                    sortable: false,
-                ) { row in
-                    Task {
-                        await playbackViewModel.play(uri: album.uri, trackIndex: row.number - 1, startingAtUri: row.track.uri)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    header(album, tracks: tracks)
+                    columnHeader(columns)
+
+                    if isLoading, tracks.isEmpty {
+                        ProgressView("loading.tracks")
+                            .padding(.vertical, 48)
+                    } else if let failure, tracks.isEmpty {
+                        InlineLoadError(failure: failure) { await loadAlbum() }
+                            .padding(24)
+                    } else {
+                        // A failed save or removal over the tracks there are.
+                        if let failure {
+                            InlineLoadError(failure: failure) { await loadAlbum() }
+                                .padding(24)
+                        }
+
+                        ForEach(rows) { row in
+                            TrackListRowView(
+                                row: row,
+                                columns: columns,
+                                selectionId: albumId,
+                                currentSection: .albums,
+                                showsNumber: true,
+                                subtitle: { _ in "" },
+                                isSelected: selectedRowId == row.id,
+                                onSelect: { selectedRowId = row.id },
+                                onPlay: { play(row, in: album) },
+                                onNewPlaylist: { newPlaylistTrackId = row.track.id },
+                                onInfo: { infoRow = row },
+                            )
+                        }
                     }
                 }
             }
         }
+        .coverBackdrop(album.images)
+        .playerBarClearance()
+        .newPlaylistPrompt(
+            isPresented: Binding(get: { newPlaylistTrackId != nil }, set: {
+                if !$0 { newPlaylistTrackId = nil }
+            }),
+            trackId: newPlaylistTrackId,
+            onAdded: {},
+        )
+        .sheet(item: $infoRow) { row in
+            TrackInfoView(track: row.track, addedAt: row.addedAt)
+        }
+    }
+
+    private func play(_ row: TrackTableRow, in album: Album) {
+        Task {
+            await playbackViewModel.play(uri: album.uri, trackIndex: row.number - 1, startingAtUri: row.track.uri)
+        }
+    }
+
+    private func columnHeader(_ columns: TrackColumns) -> some View {
+        HStack(spacing: TrackColumns.spacing) {
+            Text("table.song")
+                .frame(width: columns.song, alignment: .leading)
+                .overlay(alignment: .trailing) { Divider().frame(height: 14) }
+            Color.clear
+                .frame(width: columns.rating)
+            Text("table.artist")
+                .frame(width: columns.artist, alignment: .leading)
+                .overlay(alignment: .trailing) { Divider().frame(height: 14) }
+            Text("table.time")
+                .frame(width: columns.time, alignment: .trailing)
+            Color.clear
+                .frame(width: columns.actions)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, TrackColumns.horizontalPadding)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 
     private func header(_ album: Album, tracks: [Track]) -> some View {
         let isSaved = store.userAlbumIds.contains(albumId)
 
         return DetailHeader(
-            kind: album.releaseYear.map { String(localized: "detail.kind.album \($0)") } ?? String(localized: "detail.kind.album"),
             title: album.name,
         ) {
             Artwork.detailHeader(album.images, symbol: "music.note")
@@ -111,8 +168,10 @@ struct AlbumDetailView: View {
                 } else {
                     Text(album.artistName)
                 }
-                // After the artist: the count, and the length once the tracks are in.
+                // After the artist: the year it came out, the count, and the length once the
+                // tracks are in.
                 Text(verbatim: "\(String(localized: "metadata.separator")) " + metadataLine(
+                    album.releaseYear,
                     localizedNumberString("metadata.tracks", album.trackCount),
                     tracks.isEmpty ? nil : totalDuration(of: tracks),
                 ))

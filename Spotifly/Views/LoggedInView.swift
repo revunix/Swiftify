@@ -5,6 +5,7 @@
 //  Created by Ralph von der Heyden on 30.12.25.
 //
 
+import AppKit
 import SwiftUI
 
 struct LoggedInView: View {
@@ -13,7 +14,6 @@ struct LoggedInView: View {
     let onLogout: () -> Void
 
     @Environment(WindowState.self) private var windowState
-    @Environment(PlayerModel.self) private var player
 
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @Environment(\.openSettings) private var openSettings
@@ -28,8 +28,11 @@ struct LoggedInView: View {
     }
 
     @State private var searchText = ""
-
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// The Spotify search, set aside while a playlist page borrows the toolbar field.
+    @State private var stashedSearchText: String?
+    /// Set while the field's text is swapped for a role change, so that swap is not treated as
+    /// the user clearing a search.
+    @State private var isAdoptingSearchField = false
 
     /// Preferred sidebar column width. The 2-column and 3-column layouts use two
     /// distinct `NavigationSplitView` instances, so a width dragged in one is lost
@@ -45,49 +48,98 @@ struct LoggedInView: View {
             if windowState.isMiniPlayerMode {
                 NowPlayingBarView()
             } else {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
+                NavigationSplitView {
                     sidebarView()
+                        .navigationSplitViewColumnWidth(
+                            min: Self.sidebarMinWidth,
+                            ideal: CGFloat(persistedSidebarWidth),
+                            max: Self.sidebarMaxWidth,
+                        )
                 } detail: {
-                    // The Now Playing column beside the page, laid out by SwiftUI. As the system
-                    // inspector (`.inspector`), opening or closing it beside a table or a list
-                    // with the window near its narrowest ended the app, AppKit giving up on
-                    // the window's constraints ("more Update Constraints in Window passes than
-                    // there are views in the window"); as a column it grows the window the way
-                    // a page does (`plans/done/redesign-inspector.md`).
                     HStack(spacing: 0) {
                         contentRegion
                         if windowState.isInspectorPresented {
-                            Divider()
+                            // A fixed frame, moved in from the trailing edge: laying the drawer
+                            // out at animating widths left its text soft at rest.
                             NowPlayingInspector()
                                 .frame(width: NowPlayingInspector.width)
                                 .frame(maxHeight: .infinity)
+                                .clipped()
+                                .transition(.move(edge: .trailing))
                         }
                     }
+                    .clipped()
+                    .animation(.smooth(duration: 0.3), value: windowState.isInspectorPresented)
+                    // A hidden toolbar background still leaves the toolbar's safe-area inset,
+                    // and the window's white background shows through it. Let the page run under
+                    // the toolbar instead, so its own background is what the glass items float
+                    // over.
+                    .ignoresSafeArea(.container, edges: .top)
                 }
                 .navigationSplitViewStyle(.automatic)
-                // Always-visible search field, attached to the NavigationSplitView
-                // itself — attaching it to an inner view inside the detail column
-                // does not surface the field in the window toolbar.
-                // On Favorites the field filters the list, and Return searches nothing.
-                .searchable(text: $searchText, prompt: Text(isFilteringFavorites ? "favorites.filter_prompt" : "search.prompt"))
+                .toolbar {
+                    LoggedInContentToolbar()
+                }
+                .toolbar {
+                    // An album's or artist's own actions. A playlist's sit beside the history
+                    // buttons; its filter is the window's search field, below.
+                    if navigationCoordinator.needsThreeColumnLayout {
+                        LoggedInDetailToolbar()
+                    }
+                }
+                // Music's chrome: no bar behind the toolbar items, so the glass buttons and the
+                // search field float over the page, with the content scrolling under them.
+                // One field, on the split view: Spotify search, or — while a playlist page or
+                // Favorites is open — that page's own filter. A second, hand-built field fights
+                // the toolbar's glass.
+                .searchable(text: $searchText, prompt: Text(searchPrompt))
                 .onSubmit(of: .search) {
-                    if !isFilteringFavorites {
+                    if searchFieldRole == .spotify {
                         performSearch()
                     }
                 }
-                // A filter stays with Favorites: it starts empty there, and leaving puts back the
-                // search shown, if any.
-                .onChange(of: navigationCoordinator.selectedNavigationItem) { old, new in
-                    if new == .favorites {
-                        searchText = ""
-                    } else if old == .favorites {
-                        searchText = navigationCoordinator.displayedSearchQuery ?? ""
+                .task {
+                    watchPlaylistToolbarOrder()
+                    // The toolbar builds its field after the view appears. The playlist controls
+                    // are moved against it, and again after SwiftUI puts them back on the left.
+                    for _ in 0 ..< 12 {
+                        if setToolbarSearchFieldWidth(searchFieldWidthClearOfSidebar()) { break }
+                        try? await Task.sleep(for: .milliseconds(150))
+                    }
+                    while !Task.isCancelled {
+                        bindToolbarSeparatorToSidebar()
+                        if searchFieldRole == .playlist {
+                            movePlaylistControlsBesideSearch()
+                            setToolbarSearchFieldWidth(searchFieldWidthClearOfSidebar())
+                        }
+                        try? await Task.sleep(for: .milliseconds(400))
                     }
                 }
-                .onChange(of: searchText) { _, newValue in handleSearchTextChange(newValue) }
-                // The field shows the search on screen, as Back and a recent search change it, and
-                // nothing on the search page before a search.
+                // The field changes job with the page. A playlist keeps its filter; Favorites
+                // starts empty; leaving either puts the Spotify search back.
+                .onChange(of: searchFieldRole) { old, new in
+                    adoptSearchField(from: old, to: new)
+                }
+                .onChange(of: searchText) { _, newValue in
+                    if isAdoptingSearchField {
+                        isAdoptingSearchField = false
+                        return
+                    }
+                    if searchFieldRole == .playlist {
+                        navigationCoordinator.playlistControls.filter = newValue
+                    } else {
+                        handleSearchTextChange(newValue)
+                    }
+                }
                 .onChange(of: navigationCoordinator.displayedSearchQuery) { _, query in
+                    // A search that finishes while a playlist borrows the field is what the
+                    // field shows on the way back, not what it shows now.
+                    if searchFieldRole == .playlist {
+                        if let query {
+                            stashedSearchText = query
+                        }
+                        return
+                    }
                     if let query {
                         if query != searchText {
                             searchText = query
@@ -98,6 +150,14 @@ struct LoggedInView: View {
                 }
             }
         }
+        // The toolbar's glass items float over the page, as Music's do: no bar behind them.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // The scroll edge effect paints a light strip under the toolbar even with the toolbar
+        // background hidden; the page runs under it instead.
+        .scrollEdgeEffectHidden(true, for: .top)
+        // The page runs under the traffic lights, with no titlebar band of its own.
+        .background(WindowChromeConfigurator())
+        .toolbar(removing: .title)
         .background(windowState.isMiniPlayerMode ? Color(NSColor.windowBackgroundColor) : Color.clear)
         .background(MouseNavigationButtons(coordinator: navigationCoordinator))
         // Inside the environment below, so the modifier reads the services from it.
@@ -137,9 +197,6 @@ struct LoggedInView: View {
 
                     LoggedInDetailRouterView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .toolbar {
-                            LoggedInDetailToolbar()
-                        }
                 }
             } else {
                 contentRouter
@@ -153,6 +210,12 @@ struct LoggedInView: View {
         // laid over it. It reaches the outermost scroll view of each pane, not the shelves inside,
         // and no `List`, which on macOS takes no content margins: Speakers leaves its own room.
         .contentMargins(.bottom, NowPlayingBarView.contentClearance)
+        // The page runs under the transparent toolbar, but its content starts below it, as the
+        // navbar's glass items need the room. An inset rather than padding keeps the page's own
+        // background behind the toolbar instead of leaving the window's background there.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 56)
+        }
         .overlay(alignment: .bottom) {
             NowPlayingBarView()
         }
@@ -176,20 +239,13 @@ struct LoggedInView: View {
     /// attached to the NavigationSplitView (see `body`), not here.
     private var contentRouter: some View {
         LoggedInContentRouterView(onLogout: onLogout, favoritesFilter: isFilteringFavorites ? searchText : "")
-            .toolbar {
-                LoggedInContentToolbar(refreshAction: refreshAction(for: navigationCoordinator.selectedNavigationItem))
-            }
     }
 
     private func sidebarView() -> some View {
         SidebarView(
             selection: $navigationCoordinator.selectedNavigationItem,
             userProfile: session.store.userProfile,
-        )
-        .navigationSplitViewColumnWidth(
-            min: Self.sidebarMinWidth,
-            ideal: CGFloat(persistedSidebarWidth),
-            max: Self.sidebarMaxWidth,
+            onRefresh: refreshAction(for: navigationCoordinator.selectedNavigationItem),
         )
         .onGeometryChange(for: CGFloat.self) { geometry in
             geometry.size.width
@@ -199,6 +255,62 @@ struct LoggedInView: View {
             guard newWidth >= Self.sidebarMinWidth, Double(newWidth) != persistedSidebarWidth else { return }
             persistedSidebarWidth = Double(newWidth)
         }
+    }
+
+    /// What the toolbar's one search field is doing. A playlist page borrows it to filter that
+    /// page; Favorites borrows it the same way. Anywhere else it searches Spotify.
+    private enum SearchFieldRole: Equatable {
+        case spotify, favorites, playlist
+    }
+
+    private var searchFieldRole: SearchFieldRole {
+        if navigationCoordinator.selectedNavigationItem == .favorites {
+            .favorites
+        } else if navigationCoordinator.selectedPlaylistId != nil {
+            .playlist
+        } else {
+            .spotify
+        }
+    }
+
+    private var searchPrompt: LocalizedStringKey {
+        switch searchFieldRole {
+        case .favorites: "favorites.filter_prompt"
+        case .playlist: "playlist.filter"
+        case .spotify: "search.prompt"
+        }
+    }
+
+    /// Swaps the field's text when its role changes, without the swap looking like a search the
+    /// user cleared.
+    private func adoptSearchField(from old: SearchFieldRole, to new: SearchFieldRole) {
+        if old == .playlist {
+            navigationCoordinator.playlistControls.filter = searchText
+        }
+
+        switch new {
+        case .playlist:
+            if old == .favorites {
+                stashedSearchText = navigationCoordinator.displayedSearchQuery ?? ""
+            } else if old != .playlist {
+                stashedSearchText = searchText
+            }
+            replaceSearchText(navigationCoordinator.playlistControls.filter)
+        case .favorites:
+            stashedSearchText = nil
+            replaceSearchText("")
+        case .spotify:
+            if old == .favorites || old == .playlist {
+                replaceSearchText(navigationCoordinator.displayedSearchQuery ?? stashedSearchText ?? "")
+                stashedSearchText = nil
+            }
+        }
+    }
+
+    private func replaceSearchText(_ text: String) {
+        guard searchText != text else { return }
+        isAdoptingSearchField = true
+        searchText = text
     }
 
     private var isFilteringFavorites: Bool {
@@ -242,6 +354,7 @@ struct LoggedInView: View {
         case .playlists:
             {
                 try? await session.playlistService.loadUserPlaylists(forceRefresh: true)
+                try? await session.playlistService.loadPlaylistHierarchy(forceRefresh: true)
             }
 
         case .albums:
@@ -266,6 +379,33 @@ struct LoggedInView: View {
 
         case .searchResults, .queue, .speakers, .profile, nil:
             nil
+        }
+    }
+}
+
+/// Makes the window's content run under the traffic lights, as Music's does: a transparent
+/// titlebar and a full-size content view. Nothing else about the window changes.
+private struct WindowChromeConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            configure(view.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            configure(view.window)
+        }
+    }
+
+    private func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        if !window.styleMask.contains(.fullSizeContentView) {
+            window.styleMask.insert(.fullSizeContentView)
         }
     }
 }

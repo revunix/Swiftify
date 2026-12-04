@@ -11,8 +11,11 @@ import SwiftUI
 /// placeholder when there is no artwork, it fails to load, or the network is away.
 struct Artwork: View {
     let images: ImageSet
-    /// The side of the square, in points; it also picks the image variant to load.
+    /// The side of the square, in points.
     let size: CGFloat
+    /// The size the image variant is picked for, where a small view still wants a larger
+    /// source — a 20 pt sidebar cover otherwise takes Spotify's 64 px thumbnail.
+    var imagePoints: CGFloat?
     /// What the image is clipped to, and what shape the placeholder is filled with.
     let shape: AnyShape
     /// Glyph shown when there is no artwork to show.
@@ -28,8 +31,8 @@ struct Artwork: View {
     private let network = NetworkMonitor.shared
 
     var body: some View {
-        if let url = images.url(for: size, scale: displayScale) {
-            RetryingAsyncImage(url: url) { phase in
+        if let url = images.url(for: imagePoints ?? size, scale: displayScale) {
+            RetryingAsyncImage(url: url, displayPoints: size) { phase in
                 switch phase {
                 case .empty:
                     // Offline, the request waits for a connection that is gone, and nothing loads
@@ -100,9 +103,10 @@ extension Artwork {
     /// The art of the redesign's `DetailHeader`: a rounded square, and a circle for an artist.
     static func detailHeader(
         _ images: ImageSet,
-        shape: AnyShape = AnyShape(.rect(cornerRadius: 10)),
+        size: CGFloat = 220,
+        shape: AnyShape = AnyShape(.rect(cornerRadius: 14)),
         symbol: String,
     ) -> Artwork {
-        Artwork(images: images, size: 132, shape: shape, symbol: symbol, symbolFont: .system(size: 48))
+        Artwork(images: images, size: size, shape: shape, symbol: symbol, symbolFont: .system(size: 60))
     }
 }

@@ -10,35 +10,43 @@ import SwiftUI
 
 struct LoggedInContentToolbar: ToolbarContent {
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
-
-    /// Nil where the section has nothing to refresh, which shows no button.
-    let refreshAction: (@MainActor @Sendable () async -> Void)?
+    @Environment(AppStore.self) private var store
 
     @ToolbarContentBuilder
     var body: some ToolbarContent {
-        ToolbarItem(placement: .automatic) {
-            NavigationHistoryToolbarControl()
-        }
-        ToolbarItem(placement: .navigation) {
-            if let refreshAction {
-                ToolbarActionButton(title: "menu.refresh", systemImage: "arrow.clockwise") {
-                    Task {
-                        await refreshAction()
-                    }
-                }
-            }
-        }
-        ToolbarItem(placement: .navigation) {
-            if navigationCoordinator.selectedNavigationItem == .queue {
+        NavigationHistoryToolbarItems()
+        // Back and forward stay leading. The three playlist controls are the trailing
+        // confirmation group, which sits against the search field. A flexible spacer and
+        // `.primaryAction` both left them in the leading cluster.
+        ToolbarSpacer(.flexible)
+        if navigationCoordinator.selectedNavigationItem == .queue {
+            ToolbarItem(placement: .confirmationAction) {
                 ToolbarActionButton(title: "queue.scroll_to_current", systemImage: "arrow.down.to.line") {
                     NotificationCenter.default.post(name: .scrollToCurrentTrack, object: nil)
                 }
             }
         }
-        // The album list's sort, at the leading edge where the handoff has it.
-        ToolbarItem(placement: .navigation) {
-            if navigationCoordinator.selectedNavigationItem == .albums {
+        if navigationCoordinator.selectedNavigationItem == .albums {
+            // In the trailing group with the playlist controls, against the search field.
+            ToolbarItem(id: "albums.toolbar.sort") {
                 AlbumSortPicker()
+            }
+        }
+        if navigationCoordinator.selectedNavigationItem == .playlists,
+           let playlistId = navigationCoordinator.selectedPlaylistId
+        {
+            // Only a playlist of one's own can be edited or have its cover changed; a
+            // Spotify-owned one is followed or not, and its "…" menu offers exactly that.
+            if store.playlists[playlistId]?.ownerId == store.userId {
+                ToolbarItem(id: "playlist.toolbar.edit") {
+                    PlaylistEditToolbarButton()
+                }
+            }
+            ToolbarItem(id: "playlist.toolbar.more") {
+                PlaylistMoreMenu()
+            }
+            ToolbarItem(id: "playlist.toolbar.sort") {
+                PlaylistSortMenu()
             }
         }
     }
@@ -48,14 +56,23 @@ private struct AlbumSortPicker: View {
     @Environment(AlbumService.self) private var albumService
 
     var body: some View {
-        Picker("library.sort", selection: Binding(get: { albumService.sort }, set: { sort in
-            Task { try? await albumService.setSort(sort) }
-        })) {
+        Menu {
             ForEach(AlbumSort.allCases, id: \.self) { sort in
-                Text(sort.title).tag(sort)
+                Button {
+                    Task { try? await albumService.setSort(sort) }
+                } label: {
+                    if sort == albumService.sort {
+                        Label(String(localized: sort.title), systemImage: "checkmark")
+                    } else {
+                        Text(String(localized: sort.title))
+                    }
+                }
             }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .frame(width: 28, height: 24)
+                .contentShape(.rect)
         }
-        .pickerStyle(.menu)
         .fixedSize()
         .help("library.sort")
     }
@@ -70,11 +87,13 @@ struct LoggedInDetailToolbar: ToolbarContent {
     }
 }
 
-private struct NavigationHistoryToolbarControl: View {
+/// Back and forward, one Liquid Glass capsule. The toolbar draws the glass; a control group
+/// would paint its own, and hiding the shared plate takes the glass away.
+private struct NavigationHistoryToolbarItems: ToolbarContent {
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
 
-    var body: some View {
-        ControlGroup {
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
             Button {
                 navigationCoordinator.navigateBackward()
             } label: {
@@ -91,19 +110,16 @@ private struct NavigationHistoryToolbarControl: View {
             .named(navigationCoordinator.forwardNavigationTitle.map { "nav.forward_to \($0)" } ?? "nav.forward")
             .disabled(!navigationCoordinator.canNavigateForward)
         }
-        .controlGroupStyle(.navigation)
     }
 }
 
-private struct LoggedInContextToolbarActions: View {
+struct LoggedInContextToolbarActions: View {
     @Environment(AppStore.self) private var store
     @Environment(PlaylistService.self) private var playlistService
     @Environment(ArtistService.self) private var artistService
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
 
     @Environment(PlaybackViewModel.self) private var playbackViewModel
-
-    @State private var showNewPlaylist = false
 
     var body: some View {
         switch navigationCoordinator.selectedNavigationItem {
@@ -120,21 +136,10 @@ private struct LoggedInContextToolbarActions: View {
                 artistToolbarActions(artist: artist)
             }
         case .playlists:
-            // New Playlist with or without a playlist selected: an account with none needs it most.
-            HStack(spacing: 8) {
-                ToolbarActionButton(title: "playlist.new.title", systemImage: "plus") {
-                    showNewPlaylist = true
-                }
-
-                if let playlistId = navigationCoordinator.selectedPlaylistId,
-                   let playlist = store.playlists[playlistId]
-                {
-                    playlistToolbarActions(playlist: playlist)
-                }
-            }
-            // A new playlist opens as soon as it is made.
-            .newPlaylistPrompt(isPresented: $showNewPlaylist, trackId: nil, onAdded: {}) { created in
-                navigationCoordinator.selectPlaylist(created.id)
+            if let playlistId = navigationCoordinator.selectedPlaylistId,
+               let playlist = store.playlists[playlistId]
+            {
+                playlistToolbarActions(playlist: playlist)
             }
         default:
             EmptyView()
@@ -190,7 +195,7 @@ private struct LoggedInContextToolbarActions: View {
 
     /// The handoff's playlist toolbar.
     private func playlistToolbarActions(playlist: Playlist) -> some View {
-        shareAndMoreMenu(uri: playlist.uri) {
+        shareAndMoreMenu(uri: playlist.uri, showsShare: false) {
             Divider()
 
             if playlist.ownerId == store.userId {
@@ -219,32 +224,18 @@ private struct LoggedInContextToolbarActions: View {
     }
 
     /// Share, and a menu of Play, Play Next, what the page adds, and Copy Link.
-    private func shareAndMoreMenu(uri: String, canQueue: Bool = true, @ViewBuilder pageItems: () -> some View) -> some View {
+    private func shareAndMoreMenu(
+        uri: String,
+        canQueue: Bool = true,
+        showsShare: Bool = true,
+        @ViewBuilder pageItems: @escaping () -> some View,
+    ) -> some View {
         HStack(spacing: 8) {
-            shareLink(for: uri)
-
-            Menu {
-                Button("action.play", systemImage: "play.fill") {
-                    Task { await playbackViewModel.play(uri: uri) }
-                }
-                if canQueue {
-                    Button("track.menu.play_next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                        Task { await playbackViewModel.addToQueue(uri: uri) }
-                    }
-                }
-
-                pageItems()
-
-                Divider()
-
-                Button("action.copy_link", systemImage: "link") {
-                    copyLink(of: uri)
-                }
-            } label: {
-                Label("action.more", systemImage: "ellipsis")
+            if showsShare {
+                shareLink(for: uri)
             }
-            .labelStyle(.iconOnly)
-            .help("action.more")
+
+            ContextMoreMenu(uri: uri, canQueue: canQueue, pageItems: pageItems)
         }
     }
 
@@ -278,5 +269,93 @@ private struct ToolbarActionButton: View {
         }
         .labelStyle(.iconOnly)
         .help(title)
+    }
+}
+
+/// Play, Play Next, what the page adds, and Copy Link. The playlist toolbar hosts this in a
+/// navigation control group, so it is a menu and nothing else — no stack, no glass of its own.
+struct ContextMoreMenu<PageItems: View>: View {
+    @Environment(PlaybackViewModel.self) private var playbackViewModel
+
+    let uri: String
+    var canQueue = true
+    @ViewBuilder var pageItems: () -> PageItems
+
+    var body: some View {
+        Menu {
+            Button("action.play", systemImage: "play.fill") {
+                Task { await playbackViewModel.play(uri: uri) }
+            }
+            if canQueue {
+                Button("track.menu.play_next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                    Task { await playbackViewModel.addToQueue(uri: uri) }
+                }
+            }
+
+            pageItems()
+
+            Divider()
+
+            Button("action.copy_link", systemImage: "link") {
+                guard let link = SpotifyURI.webURL(uri) else { return }
+                NSPasteboard.copy(link)
+            }
+        } label: {
+            Label("action.more", systemImage: "ellipsis")
+        }
+        .labelStyle(.iconOnly)
+        .menuIndicator(.hidden)
+        .help("action.more")
+    }
+}
+
+/// The playlist page's "…" menu: the shared actions, plus what only this page adds.
+struct PlaylistMoreMenu: View {
+    var playlist: Playlist?
+
+    @Environment(AppStore.self) private var store
+    @Environment(PlaylistService.self) private var playlistService
+    @Environment(NavigationCoordinator.self) private var navigationCoordinator
+
+    var body: some View {
+        if let playlist = playlist ?? selectedPlaylist {
+            ContextMoreMenu(uri: playlist.uri) {
+                playlistItems(playlist)
+            }
+            .accessibilityIdentifier("playlist.toolbar.more")
+        }
+    }
+
+    private var selectedPlaylist: Playlist? {
+        guard let playlistId = navigationCoordinator.selectedPlaylistId else { return nil }
+        return store.playlists[playlistId]
+    }
+
+    @ViewBuilder
+    private func playlistItems(_ playlist: Playlist) -> some View {
+        Divider()
+
+        if playlist.ownerId == store.userId {
+            Button("playlist.menu.edit_details", systemImage: "pencil") {
+                NotificationCenter.default.post(name: .showPlaylistEditDetails, object: playlist.id)
+            }
+            Button("playlist.menu.choose_cover", systemImage: "photo") {
+                NotificationCenter.default.post(name: .showPlaylistCoverPicker, object: playlist.id)
+            }
+            Button("playlist.menu.remove_cover") {
+                NotificationCenter.default.post(name: .showPlaylistRemoveCoverConfirmation, object: playlist.id)
+            }
+            Button("playlist.menu.delete", systemImage: "trash", role: .destructive) {
+                NotificationCenter.default.post(name: .showPlaylistDeleteConfirmation, object: playlist.id)
+            }
+        } else if store.userPlaylistIds.contains(playlist.id) {
+            Button("playlist.menu.unfollow", systemImage: "minus.circle") {
+                NotificationCenter.default.post(name: .showPlaylistUnfollowConfirmation, object: playlist.id)
+            }
+        } else {
+            Button("playlist.menu.follow", systemImage: "plus.circle") {
+                Task { try? await playlistService.followPlaylist(playlistId: playlist.id) }
+            }
+        }
     }
 }

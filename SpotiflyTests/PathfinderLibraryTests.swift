@@ -131,6 +131,29 @@ struct PathfinderLibraryTests {
         #expect(Playlist(pathfinder: folder) == nil)
     }
 
+    /// The hierarchy page keeps both kinds, in the order Spotify returned them. `entities` is
+    /// still the flat list; the sidebar reads this instead.
+    @Test func `a hierarchy page tells folders from playlists`() throws {
+        let entries = try playlistsPage().playlistEntries
+
+        #expect(entries.count == 3)
+
+        if case let .playlist(first) = entries[0] {
+            #expect(first.id == "2Cngv8qX0kwH5vwkOY6wdJ")
+        } else {
+            Issue.record("the first entry is not a playlist")
+        }
+
+        if case let .folder(uri, name, childCount) = entries[2] {
+            #expect(uri == "spotify:user:qixixbr0ox6sik6jc6bkv6y6y:folder:48e4423c174bd89d")
+            #expect(name.contains("(ツ)"))
+            // `folderCount` 0 and `playlistCount` 2 in the fixture.
+            #expect(childCount == 2)
+        } else {
+            Issue.record("the third entry is not a folder")
+        }
+    }
+
     @Test func `a library playlist becomes the fields the list view reads`() throws {
         let first = try #require(playlistsPage().entities.first)
         let playlist = try #require(Playlist(pathfinder: first))
@@ -404,6 +427,24 @@ struct LibraryVariableTests {
 
         #expect(json.contains("\"flatten\":true"))
         #expect(json.contains("\"includeFoldersWhenFlattening\":false"))
+    }
+
+    /// The tree's request keeps folders and scopes the page to one of them. `folderUri` is what
+    /// turns a folder row into its contents: there is no operation of its own for a folder.
+    @Test func `a folder's request is not flattened and names the folder`() throws {
+        let encoded = try JSONEncoder().encode(
+            PathfinderLibraryVariables(
+                filters: [LibraryFilter.playlists],
+                flatten: false,
+                folderUri: "spotify:user:someone:folder:abc",
+                includeFoldersWhenFlattening: true,
+            ),
+        )
+        let json = try #require(String(data: encoded, encoding: .utf8))
+
+        #expect(json.contains("\"flatten\":false"))
+        #expect(json.contains("\"includeFoldersWhenFlattening\":true"))
+        #expect(json.contains("\"folderUri\":\"spotify:user:someone:folder:abc\""))
     }
 }
 

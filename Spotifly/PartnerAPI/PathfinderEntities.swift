@@ -199,7 +199,7 @@ extension PathfinderPlaylistUnion {
                 continue
             }
 
-            items.append(PlaylistItem(uid: uid, trackId: entity.id))
+            items.append(PlaylistItem(uid: uid, trackId: entity.id, addedAt: entry.addedAt?.date))
             tracks.append(entity)
         }
 

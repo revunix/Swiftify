@@ -46,22 +46,7 @@ struct SearchResultsView: View {
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Picker("search.scope", selection: Binding(
-                    get: { scope },
-                    set: { navigationCoordinator.showSearchScope($0) },
-                )) {
-                    Text("search.scope.all").tag(SearchKind?.none)
-                    ForEach(SearchKind.allCases, id: \.self) { kind in
-                        Text(kind.title).tag(SearchKind?.some(kind))
-                    }
-                }
-                .pickerStyle(.segmented)
-                // Never focused: a focused picker takes the space bar, which plays and pauses.
-                .focusable(false)
-                .labelsHidden()
-                .fixedSize()
-                .padding(.horizontal, 28)
-                .padding(.top, 4)
+                scopeChips
 
                 if tracks.isEmpty, artists.isEmpty, albums.isEmpty, playlists.isEmpty {
                     ContentUnavailableView {
@@ -72,8 +57,21 @@ struct SearchResultsView: View {
                     .padding(.top, 40)
                 }
 
+                if let topResult {
+                    Text("search.top_result")
+                        .font(.title2.bold())
+                        .padding(.horizontal, 28)
+                        .padding(.top, 24)
+
+                    topResultCard(topResult)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 8)
+                }
+
                 if !tracks.isEmpty {
-                    SectionHeader(Text(SearchKind.tracks.title))
+                    SectionHeader(title: Text(SearchKind.tracks.title)) {
+                        showAll(.tracks)
+                    }
                     ForEach(tracks.enumerated(), id: \.element.id) { index, track in
                         TrackRow(
                             track: track,
@@ -89,17 +87,23 @@ struct SearchResultsView: View {
                 }
 
                 if !artists.isEmpty {
-                    SectionHeader(Text(SearchKind.artists.title))
+                    SectionHeader(title: Text(SearchKind.artists.title)) {
+                        showAll(.artists)
+                    }
                     cards(artists) { ArtistCard(artist: $0, size: 120) }
                 }
 
                 if !albums.isEmpty {
-                    SectionHeader(Text(SearchKind.albums.title))
+                    SectionHeader(title: Text(SearchKind.albums.title)) {
+                        showAll(.albums)
+                    }
                     cards(albums) { AlbumCard(album: $0, size: 140) }
                 }
 
                 if !playlists.isEmpty {
-                    SectionHeader(Text(SearchKind.playlists.title))
+                    SectionHeader(title: Text(SearchKind.playlists.title)) {
+                        showAll(.playlists)
+                    }
                     cards(playlists) {
                         PlaylistCard(playlist: $0, subtitle: localizedTextString("metadata.by_owner", $0.ownerName), size: 140)
                     }
@@ -121,6 +125,178 @@ struct SearchResultsView: View {
         .task(id: searchResults.trackIds.count) {
             await trackService.ensureFavoriteStatuses(trackIds: searchResults.trackIds)
         }
+    }
+
+
+    /// "All" and each kind as a chip, with what Spotify says the kind holds.
+    private var scopeChips: some View {
+        HStack(spacing: 8) {
+            scopeChip(nil, Text("search.scope.all"), count: searchResults.totals.values.reduce(0, +))
+            ForEach(SearchKind.allCases, id: \.self) { kind in
+                scopeChip(kind, Text(kind.title), count: searchResults.totals[kind] ?? 0)
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 4)
+    }
+
+    private func scopeChip(_ kind: SearchKind?, _ title: Text, count: Int) -> some View {
+        let isSelected = scope == kind
+
+        return Button {
+            navigationCoordinator.showSearchScope(kind)
+        } label: {
+            HStack(spacing: 6) {
+                title
+                if count > 0 {
+                    Text(verbatim: "\(count)")
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.75) : Color.secondary)
+                }
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .background(isSelected ? Color.accentColor : Color.primary.opacity(0.08), in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func showAll(_ kind: SearchKind) -> some View {
+        let total = searchResults.totals[kind] ?? searchResults.ids(for: kind).count
+        if scope == nil, total > Self.overviewLimit {
+            Button("home.show_all") {
+                navigationCoordinator.showSearchScope(kind)
+            }
+            .buttonStyle(.link)
+        }
+    }
+
+    private enum TopResult {
+        case artist(Artist)
+        case album(Album)
+        case playlist(Playlist)
+        case track(Track)
+    }
+
+    /// Spotify's best guess at what was meant: an exact name match of any kind first, then an
+    /// artist, then a playlist or an album, and a track last.
+    private var topResult: TopResult? {
+        guard scope == nil else { return nil }
+
+        let needle = query.lowercased()
+        let artists = searchResults.artistIds.compactMap { store.artists[$0] }
+        let albums = searchResults.albumIds.compactMap { store.albums[$0] }
+        let playlists = searchResults.playlistIds.compactMap { store.playlists[$0] }
+        let tracks = searchResults.trackIds.compactMap { store.tracks[$0] }
+
+        if let artist = artists.first(where: { $0.name.lowercased() == needle }) {
+            return .artist(artist)
+        }
+        if let album = albums.first(where: { $0.name.lowercased() == needle }) {
+            return .album(album)
+        }
+        if let playlist = playlists.first(where: { $0.name.lowercased() == needle }) {
+            return .playlist(playlist)
+        }
+        if let track = tracks.first(where: { $0.name.lowercased() == needle }) {
+            return .track(track)
+        }
+        if let artist = artists.first {
+            return .artist(artist)
+        }
+        if let playlist = playlists.first {
+            return .playlist(playlist)
+        }
+        if let album = albums.first {
+            return .album(album)
+        }
+        if let track = tracks.first {
+            return .track(track)
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private func topResultCard(_ result: TopResult) -> some View {
+        switch result {
+        case let .artist(artist):
+            topCard(
+                title: artist.name,
+                kind: "search.scope.artists",
+                images: artist.images,
+                symbol: "person.fill",
+                shape: AnyShape(.circle),
+            ) {
+                navigationCoordinator.navigateToArtistSection(artistId: artist.id)
+            }
+        case let .album(album):
+            topCard(
+                title: album.name,
+                kind: "search.scope.albums",
+                images: album.images,
+                symbol: "opticaldisc",
+                shape: AnyShape(.rect(cornerRadius: 10)),
+            ) {
+                navigationCoordinator.navigateToAlbumSection(albumId: album.id)
+            }
+        case let .playlist(playlist):
+            topCard(
+                title: playlist.name,
+                kind: "search.scope.playlists",
+                images: playlist.images,
+                symbol: "music.note.list",
+                shape: AnyShape(.rect(cornerRadius: 10)),
+            ) {
+                navigationCoordinator.navigateToPlaylistSection(playlistId: playlist.id)
+            }
+        case let .track(track):
+            topCard(
+                title: track.name,
+                kind: "search.scope.tracks",
+                images: track.images,
+                symbol: "music.note",
+                shape: AnyShape(.rect(cornerRadius: 10)),
+            ) {
+                Task { await playbackViewModel.playRadio(trackUri: track.uri) }
+            }
+        }
+    }
+
+    private func topCard(
+        title: String,
+        kind: LocalizedStringKey,
+        images: ImageSet,
+        symbol: String,
+        shape: AnyShape,
+        action: @escaping () -> Void,
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Artwork(
+                    images: images,
+                    size: 96,
+                    shape: shape,
+                    symbol: symbol,
+                    symbolFont: .system(size: 30),
+                )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.title3.bold())
+                        .lineLimit(2)
+                    Text(kind)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 12))
+            .contentShape(.rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
     }
 
     /// A row of cards under "Alle", a wrapping grid under the kind's own scope, where there can

@@ -79,6 +79,13 @@ struct SpotiflyApp: App {
     /// would sign the developer in, and a test's revocation could sign them out.
     @State private var auth: AuthViewModel?
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode: AppearanceMode = .system
+    /// What System resolves to, so `.preferredColorScheme` never gets `nil` (see `SystemScheme`).
+    @State private var systemScheme = SystemScheme()
+
+    /// The scheme both scenes are given: the chosen one, or the system's own under System.
+    private var colorScheme: ColorScheme {
+        appearanceMode.colorScheme ?? systemScheme.colorScheme
+    }
 
     init() {
         // Before anything reads what the first launch outside the App Sandbox finds in the old
@@ -109,9 +116,18 @@ struct SpotiflyApp: App {
         WindowGroup {
             if let auth {
                 mainWindow(auth: auth)
+                    // Music's window cannot be pulled narrower than its three columns; the same
+                    // here, except for the mini player, which is a window of its own.
+                    .frame(
+                        minWidth: windowState.isMiniPlayerMode ? 0 : 980,
+                        minHeight: windowState.isMiniPlayerMode ? 0 : 560,
+                    )
             }
         }
         .windowResizability(windowState.isMiniPlayerMode ? .contentSize : .automatic)
+        // Traffic lights over the content, no titlebar band: the window's own chrome is the
+        // sidebar and the floating toolbar, as Music's.
+        .windowStyle(.hiddenTitleBar)
         .commands {
             // "Show/Hide Sidebar", ⌃⌘S, in the View menu.
             SidebarCommands()
@@ -119,8 +135,8 @@ struct SpotiflyApp: App {
         }
 
         Settings {
-            PreferencesView()
-                .preferredColorScheme(appearanceMode.colorScheme)
+            PreferencesView(sessions: auth?.sessions)
+                .preferredColorScheme(colorScheme)
         }
     }
 
@@ -137,9 +153,10 @@ struct SpotiflyApp: App {
             // Here rather than in `LoggedInView`, which reads it itself and so cannot be the one
             // to inject it. It lives as long as the process, like the player model.
             .environment(PlaybackViewModel.shared)
-            .preferredColorScheme(appearanceMode.colorScheme)
+            .preferredColorScheme(colorScheme)
             .onChange(of: appearanceMode, initial: true) { _, mode in
                 mode.apply()
+                systemScheme.follow()
             }
             // The window that is open takes any `de.rvdh.spotifly://` URL, such as the
             // sign-in page's link back to the app. Unclaimed, each one opened a second
@@ -345,6 +362,199 @@ func focusToolbarSearchField() {
             return
         }
     }
+}
+
+/// Makes the toolbar's search field a fixed width.
+///
+/// SwiftUI's `.searchable` offers no width — its field takes whatever the toolbar gives it — so
+/// the `NSSearchField` the toolbar hosts is constrained instead. Returns whether a field was
+/// found, so a caller can retry while the toolbar is still being built.
+@discardableResult
+@MainActor
+func setToolbarSearchFieldWidth(_ width: CGFloat) -> Bool {
+    let identifier = "spotifly.search.width"
+    let windows = NSApp.windows.sorted { $0.isKeyWindow && !$1.isKeyWindow }
+
+    for window in windows where window.isVisible {
+        guard let field = firstSearchField(in: window.contentView?.superview ?? window.contentView) else {
+            continue
+        }
+
+        // The toolbar item owns the field's width. A constraint alone stays at the item's
+        // preferred width, which is what left the gap beside the sidebar.
+        if let item = window.toolbar?.items.first(where: isSearchToolbarItem) {
+            if let searchItem = item as? NSSearchToolbarItem {
+                searchItem.preferredWidthForSearchField = width
+            } else if item.responds(to: Selector(("setPreferredWidthForSearchField:"))) {
+                item.setValue(width, forKey: "preferredWidthForSearchField")
+            }
+            item.minSize.width = width
+            item.maxSize.width = width
+        }
+
+        if let existing = field.constraints.first(where: { $0.identifier == identifier }) {
+            existing.constant = width
+            return true
+        }
+
+        field.translatesAutoresizingMaskIntoConstraints = false
+        let constraint = field.widthAnchor.constraint(equalToConstant: width)
+        constraint.identifier = identifier
+        constraint.priority = .required
+        constraint.isActive = true
+        return true
+    }
+
+    return false
+}
+
+/// SwiftUI keeps the playlist controls in the leading cluster, and puts them back there
+/// after any reorder. They are moved to sit against the search field, and again whenever
+/// SwiftUI rebuilds the toolbar.
+@discardableResult
+@MainActor
+func movePlaylistControlsBesideSearch() -> Bool {
+    guard !isReorderingPlaylistToolbar else { return false }
+    for window in NSApp.windows where window.isVisible {
+        guard let toolbar = window.toolbar else { continue }
+        let items = toolbar.items
+        guard let searchIndex = items.firstIndex(where: isSearchToolbarItem) else { continue }
+        let controlIndices = items.indices.filter {
+            items[$0].itemIdentifier.rawValue.hasPrefix("playlist.toolbar.") || isPlaylistControlItem(items[$0])
+        }
+        guard !controlIndices.isEmpty else { continue }
+
+        let beside = (searchIndex - controlIndices.count) ..< searchIndex
+        bindToolbarSeparatorToSidebar(in: window)
+        if Array(beside) == controlIndices { return true }
+
+        isReorderingPlaylistToolbar = true
+        let identifiers = controlIndices.map { items[$0].itemIdentifier }
+        for index in controlIndices.reversed() {
+            toolbar.removeItem(at: index)
+        }
+        guard let insertion = toolbar.items.firstIndex(where: isSearchToolbarItem) else {
+            isReorderingPlaylistToolbar = false
+            return false
+        }
+        for (offset, identifier) in identifiers.enumerated() {
+            toolbar.insertItem(withItemIdentifier: identifier, at: insertion + offset)
+        }
+        isReorderingPlaylistToolbar = false
+        return true
+    }
+    return false
+}
+
+private var isReorderingPlaylistToolbar = false
+private var playlistToolbarOrderObserver: NSObjectProtocol?
+
+/// SwiftUI rebuilds the toolbar and drops the controls back to the leading edge. Put them
+/// against the search field again on that rebuild.
+@MainActor
+func watchPlaylistToolbarOrder() {
+    guard playlistToolbarOrderObserver == nil else { return }
+    playlistToolbarOrderObserver = NotificationCenter.default.addObserver(
+        forName: Notification.Name("NSToolbarDidRemoveItemNotification"),
+        object: nil,
+        queue: .main,
+    ) { _ in
+        Task { @MainActor in
+            movePlaylistControlsBesideSearch()
+        }
+    }
+}
+
+/// The sidebar's toolbar material stops at the split-view divider. After a reorder the
+/// tracking separator can sit on the playlist controls instead, so the sidebar colour runs
+/// into that capsule. Bind it back to the sidebar divider.
+@MainActor
+func bindToolbarSeparatorToSidebar(in window: NSWindow? = nil) {
+    let windows = window.map { [$0] } ?? NSApp.windows.filter(\.isVisible)
+    for window in windows {
+        guard let toolbar = window.toolbar,
+              let separator = toolbar.items.compactMap({ $0 as? NSTrackingSeparatorToolbarItem }).first,
+              let split = verticalSplitView(in: window.contentView)
+        else { continue }
+        if separator.splitView !== split || separator.dividerIndex != 0 {
+            separator.splitView = split
+            separator.dividerIndex = 0
+        }
+    }
+}
+
+/// Search width that leaves the same gap between the sidebar and the playlist controls as
+/// between the search field and the window's trailing edge.
+@MainActor
+func searchFieldWidthClearOfSidebar(preferred: CGFloat = 300) -> CGFloat {
+    let fallbackCluster: CGFloat = 148
+    for window in NSApp.windows where window.isVisible {
+        guard let content = window.contentView,
+              let field = firstSearchField(in: window.contentView?.superview ?? content)
+        else { continue }
+        let contentFrame = content.convert(content.bounds, to: nil)
+        let fieldFrame = field.convert(field.bounds, to: nil)
+        let rightGap = min(80, max(8, contentFrame.maxX - fieldFrame.maxX))
+        guard let sidebarRight = sidebarEdge(in: window) else { return preferred }
+        let cluster = playlistControlWidth(in: window.toolbar) ?? fallbackCluster
+        let width = contentFrame.maxX - sidebarRight - cluster - rightGap - rightGap
+        return max(preferred, width)
+    }
+    return preferred
+}
+
+/// The sidebar's trailing edge in window coordinates: the narrow leading column, not the
+/// full-width container that is the split view's first subview.
+private func sidebarEdge(in window: NSWindow) -> CGFloat? {
+    guard let split = verticalSplitView(in: window.contentView) else { return nil }
+    // The first subview is a full-width container. The sidebar is the narrow column at the
+    // leading edge.
+    let sidebar = split.subviews
+        .filter { view in
+            let width = view.frame.width
+            return width > 80 && width < split.bounds.width * 0.55 && view.frame.minX < 80
+        }
+        .min { $0.frame.minX < $1.frame.minX }
+    guard let sidebar, !split.isSubviewCollapsed(sidebar) else { return nil }
+    return sidebar.convert(sidebar.bounds, to: nil).maxX
+}
+
+
+private func playlistControlWidth(in toolbar: NSToolbar?) -> CGFloat? {
+    guard let toolbar else { return nil }
+    let items = toolbar.items.filter { $0.itemIdentifier.rawValue.hasPrefix("playlist.toolbar.") }
+    guard !items.isEmpty else { return nil }
+    let measured = items.compactMap { item -> CGFloat? in
+        let width = item.view?.bounds.width ?? 0
+        return width > 0 ? width : nil
+    }
+    if measured.count == items.count { return measured.reduce(0, +) }
+    return 148
+}
+
+private func verticalSplitView(in view: NSView?) -> NSSplitView? {
+    guard let view else { return nil }
+    if let split = view as? NSSplitView, split.isVertical, split.subviews.count >= 2 {
+        return split
+    }
+    for subview in view.subviews {
+        if let found = verticalSplitView(in: subview) { return found }
+    }
+    return nil
+}
+
+private func isSearchToolbarItem(_ item: NSToolbarItem) -> Bool {
+    item is NSSearchToolbarItem || firstSearchField(in: item.view) != nil
+}
+
+private func isPlaylistControlItem(_ item: NSToolbarItem) -> Bool {
+    viewContainsMarker(item.view, "playlist.toolbar.")
+}
+
+private func viewContainsMarker(_ view: NSView?, _ prefix: String) -> Bool {
+    guard let view else { return false }
+    if view.accessibilityIdentifier().hasPrefix(prefix) { return true }
+    return view.subviews.contains { viewContainsMarker($0, prefix) }
 }
 
 /// Ends the search field's editing on a click anywhere else in its window.

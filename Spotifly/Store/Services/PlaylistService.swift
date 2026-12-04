@@ -92,6 +92,95 @@ final class PlaylistService {
         try await loadUserPlaylists()
     }
 
+    // MARK: - Playlist Hierarchy
+
+    /// One run for the root of the playlist tree, and one per folder whose contents are open.
+    private let hierarchyRequests = InFlightRequests<Void>()
+    private let folderRequests = InFlightRequests<Void>()
+    private static let hierarchyKey = "playlist-hierarchy"
+
+    /// Loads the root of the playlist tree, or its next page.
+    ///
+    /// The flat list above and this tree are two requests on purpose: Spotify's `flatten` flag
+    /// either preserves folders (and hides what they hold until each is opened) or returns every
+    /// playlist with no folders. The app needs both — the tree for the sidebar, the flat list for
+    /// everything keyed on `userPlaylistIds` and for the fallback when the tree cannot be read.
+    func loadPlaylistHierarchy(forceRefresh: Bool = false) async throws {
+        if store.playlistHierarchyPagination.isLoaded,
+           !forceRefresh,
+           !store.playlistHierarchyPagination.hasMore
+        {
+            return
+        }
+
+        if forceRefresh {
+            hierarchyRequests.cancel(Self.hierarchyKey)
+            store.resetPlaylistHierarchy()
+        }
+
+        try await hierarchyRequests.run(Self.hierarchyKey) {
+            try await self.store.loadLibraryPage(\.playlistHierarchyPagination) { offset in
+                let page = try await self.partnerAPI.libraryPlaylistHierarchy(folderUri: nil, offset: offset)
+                // A superseded run must not write; see `loadUserPlaylists`.
+                try Task.checkCancellation()
+
+                self.applyHierarchyPage(page, in: nil, reset: offset == 0)
+                return (page.items?.count ?? 0, page.totalCount ?? 0)
+            }
+        }
+    }
+
+    /// Loads one folder's direct children, or their next page.
+    func loadFolderContents(folderUri: String, forceRefresh: Bool = false) async throws {
+        let pagination = store.folderPagination(folderUri)
+        if pagination.isLoaded, !forceRefresh, !pagination.hasMore {
+            return
+        }
+
+        if forceRefresh {
+            folderRequests.cancel(folderUri)
+            store.resetFolderContents(folderUri)
+        }
+
+        try await folderRequests.run(folderUri) {
+            try await self.store.loadFolderPage(folderUri) { offset in
+                let page = try await self.partnerAPI.libraryPlaylistHierarchy(
+                    folderUri: folderUri,
+                    offset: offset,
+                )
+                try Task.checkCancellation()
+
+                self.applyHierarchyPage(page, in: folderUri, reset: offset == 0)
+                return (page.items?.count ?? 0, page.totalCount ?? 0)
+            }
+        }
+    }
+
+    /// Stores the page's entities and its ordered rows. Folders become `PlaylistFolder`s, which
+    /// have no page of their own: opening one lists its children.
+    private func applyHierarchyPage(
+        _ page: PathfinderLibraryPage<PathfinderPlaylist>,
+        in folderUri: String?,
+        reset: Bool,
+    ) {
+        var rows: [PlaylistLibraryRow] = []
+
+        for entry in page.playlistEntries {
+            switch entry {
+            case let .playlist(pathfinderPlaylist):
+                guard let playlist = Playlist(pathfinder: pathfinderPlaylist) else { continue }
+                store.upsertPlaylist(playlist)
+                rows.append(.playlist(playlist.id))
+
+            case let .folder(uri, name, childCount):
+                store.upsertFolder(PlaylistFolder(uri: uri, name: name, childCount: childCount))
+                rows.append(.folder(uri))
+            }
+        }
+
+        store.applyPlaylistLibraryRows(rows, in: folderUri, reset: reset)
+    }
+
     // MARK: - Playlist Details
 
     /// Makes sure the playlist's metadata *and* its track list are in the store.

@@ -22,6 +22,10 @@ final class NavigationCoordinator {
     private(set) var back: [Route] = []
     private(set) var forward: [Route] = []
 
+    /// The playlist page's filter and sort. The window's search field writes the filter while a
+    /// playlist page is open; the sort menu and the page's list share the rest.
+    let playlistControls = PlaylistPageControls()
+
     init(store: AppStore) {
         self.store = store
     }
@@ -87,7 +91,7 @@ final class NavigationCoordinator {
 
     var needsThreeColumnLayout: Bool {
         switch current.section {
-        case .albums, .artists, .playlists:
+        case .artists:
             true
         default:
             false
@@ -114,8 +118,15 @@ final class NavigationCoordinator {
 
     func selectNavigationItem(_ section: NavigationItem?) {
         let route = switch section {
-        case .albums, .artists, .playlists:
+        case .albums:
+            // The section's own page is the album grid; an album opens from its card.
+            Route(section: .albums)
+        case .artists:
             Route(section: section, selection: section.flatMap { lastSelection[$0] })
+        case .playlists:
+            // The sidebar lists the playlists, so the section itself is the overview page; a
+            // playlist opens by its own row instead.
+            Route(section: .playlists)
         case .searchResults:
             // The last search shown, or the search page with recent searches.
             Route(section: .searchResults, query: reopenableSearchQuery)

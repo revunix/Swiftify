@@ -109,16 +109,23 @@ struct NavigationCoordinatorTests {
 
     @Test func `section reentry restores remembered selection without an extra step`() {
         let coordinator = NavigationCoordinator(store: AppStore())
+        // Albums open from the grid now, so the section itself is what re-entry shows.
         coordinator.selectNavigationItem(.albums)
         coordinator.selectAlbum("album-a")
         coordinator.selectNavigationItem(.artists)
-        let artistsRoute = coordinator.current
-
         coordinator.selectNavigationItem(.albums)
+        #expect(coordinator.current.selection == nil)
 
-        #expect(coordinator.current.selection == .album(id: "album-a"))
+        coordinator.selectNavigationItem(.artists)
+        coordinator.selectArtist("artist-a")
+        coordinator.selectNavigationItem(.albums)
+        let albumsRoute = coordinator.current
+
+        coordinator.selectNavigationItem(.artists)
+
+        #expect(coordinator.current.selection == .artist(id: "artist-a"))
         coordinator.navigateBackward()
-        #expect(coordinator.current == artistsRoute)
+        #expect(coordinator.current == albumsRoute)
     }
 
     @Test func `history titles name the section, the selection and the search scope`() {

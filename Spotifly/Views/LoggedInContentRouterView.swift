@@ -43,7 +43,7 @@ struct LoggedInContentRouterView: View {
     private var contentView: some View {
         switch navigationCoordinator.selectedNavigationItem {
         case .startpage:
-            StartpageView()
+            HomeView()
                 .navigationTitle("nav.startpage")
 
         case .favorites:
@@ -51,12 +51,22 @@ struct LoggedInContentRouterView: View {
                 .navigationTitle("nav.favorites")
 
         case .playlists:
-            PlaylistsListView()
-                .navigationTitle("nav.playlists")
+            if let playlistId = navigationCoordinator.selectedPlaylistId {
+                PlaylistDetailView(playlistId: playlistId)
+                    .id(playlistId)
+            } else {
+                PlaylistsOverviewView()
+                    .navigationTitle("nav.playlists")
+            }
 
         case .albums:
-            AlbumsListView()
-                .navigationTitle("nav.albums")
+            if let albumId = navigationCoordinator.selectedAlbumId {
+                AlbumDetailView(albumId: albumId)
+                    .id(albumId)
+            } else {
+                AlbumsOverviewView()
+                    .navigationTitle("nav.albums")
+            }
 
         case .artists:
             ArtistsListView()

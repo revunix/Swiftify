@@ -8,10 +8,10 @@
 "auth.logout" = "Abmelden";
 
 /* Navigation */
-"nav.startpage" = "Startseite";
+"nav.startpage" = "Home";
 "nav.search" = "Suchen";
-"search.scope" = "Anzeigen";
 "search.scope.all" = "Alle";
+"search.top_result" = "Top-Treffer";
 "search.scope.tracks" = "Songs";
 "search.scope.artists" = "Künstler";
 "search.scope.albums" = "Alben";
@@ -23,20 +23,25 @@
 "favorites.filter_prompt" = "In Favoriten suchen";
 "detail.play" = "Abspielen";
 "detail.shuffle" = "Zufällig";
-"detail.kind.playlist" = "Playlist";
-"detail.kind.followed_playlist" = "Playlist · Gefolgt";
 "detail.in_library" = "In Bibliothek";
 "detail.add_to_library" = "Zur Bibliothek";
-"detail.kind.album" = "Album";
-"detail.kind.album %@" = "Album · %@";
-"detail.kind.artist" = "Künstler";
 "detail.follow" = "Folgen";
 "detail.following" = "Folge ich";
 "table.number" = "#";
 "table.title" = "Titel";
 "table.album" = "Album";
 "table.added" = "Hinzugefügt";
+"track.info.title" = "Song-Info";
+"track.info.album" = "Album";
+"track.info.released" = "Veröffentlicht";
+"track.info.duration" = "Dauer";
+"track.info.track_number" = "Titelnummer";
+"track.info.added" = "Hinzugefügt";
+"action.done" = "Fertig";
 "table.duration" = "Dauer";
+"table.song" = "Titel";
+"table.artist" = "Künstler";
+"table.time" = "Zeit";
 "search.recent" = "Letzte Suchen";
 "search.recent_footer" = "Wird nur auf diesem Mac gespeichert.";
 "search.remove_recent" = "Entfernen";
@@ -58,8 +63,6 @@
 "nav.forward" = "Vorwärts";
 "nav.currently_viewing" = "Aktuelle Ansicht";
 "nav.your_library" = "Deine Bibliothek";
-"library.filter.playlists" = "Playlists filtern";
-"library.filter.albums" = "Alben filtern";
 "library.sort" = "Sortieren nach";
 "library.sort.recently_added" = "Zuletzt hinzugefügt";
 "library.sort.title" = "Titel";
@@ -106,6 +109,7 @@
 "now_playing.position" = "Position";
 "now_playing.position_value %@ %@" = "%1$@ von %2$@";
 "now_playing.playing_on" = "Wiedergabe auf …";
+"now_playing.open_album" = "Album anzeigen";
 "shuffle.enable" = "Zufallswiedergabe einschalten";
 "shuffle.disable" = "Zufallswiedergabe ausschalten";
 "shuffle.unavailable" = "Für das, was gerade läuft, etwa ein Radio, gibt es keine Zufallswiedergabe";
@@ -123,8 +127,6 @@
 
 /* Error Messages */
 "error.load_favorites" = "Laden der Favoriten fehlgeschlagen";
-"error.load_playlists" = "Laden der Playlists fehlgeschlagen";
-"error.load_albums" = "Laden der Alben fehlgeschlagen";
 "error.load_artists" = "Laden der Künstler fehlgeschlagen";
 "error.player_not_initialized" = "Der Player ist nicht mit Spotify verbunden";
 "error.album_not_found" = "Album wurde nicht gefunden. Vielleicht ist es in deinem Land nicht verfügbar.";
@@ -138,9 +140,7 @@
 
 /* Empty States */
 "empty.select_item" = "Wähle ein Element aus der Seitenleiste";
-"empty.select_album" = "Wähle ein Album für Details";
 "empty.select_artist" = "Wähle einen Künstler für Details";
-"empty.select_playlist" = "Wähle eine Playlist für Details";
 "empty.no_favorites" = "Noch keine Favoriten";
 "empty.no_favorites.description" = "Markiere Songs in der Spotify-App als \"Gefällt mir\", um sie hier zu sehen";
 "empty.no_playlists" = "Keine Playlists gefunden";
@@ -160,6 +160,9 @@
 "queue.playing_on" = "Wiedergabe auf";
 "queue.scroll_to_current" = "Zum aktuellen Track scrollen";
 "queue.upcoming %lld" = "%lld ausstehend";
+"queue.sort" = "Warteschlange sortieren";
+"queue.order" = "Warteschlangen-Reihenfolge";
+"queue.remove" = "Aus der Warteschlange entfernen";
 
 /* Startpage */
 "startpage.empty" = "Noch nichts zu zeigen";
@@ -167,7 +170,6 @@
 "home.recently_played" = "Zuletzt gehört";
 "home.top_tracks" = "Deine Top-Titel";
 "home.top_content_failed" = "Deine Top-Titel konnten nicht geladen werden.";
-"home.range" = "Zeitraum";
 "home.range.short" = "4 Wochen";
 "home.range.mid" = "6 Monate";
 "home.range.long" = "1 Jahr";
@@ -178,6 +180,7 @@
 
 /* Metadata */
 "metadata.by_owner" = "Von %@";
+"metadata.updated" = "Aktualisiert %@";
 "metadata.separator" = "•";
 
 
@@ -224,6 +227,23 @@
 "preferences.appearance.light" = "Hell";
 "preferences.appearance.dark" = "Dunkel";
 "preferences.playback" = "Wiedergabe";
+"preferences.playback.canvas" = "Canvas-Videos anzeigen";
+"preferences.group.app" = "App";
+"preferences.group.system" = "System";
+"preferences.account.signed_out" = "Nicht angemeldet";
+"preferences.account.subtitle" = "Spotify-Konto";
+"preferences.search.results" = "Treffer";
+"preferences.search.none" = "Keine Treffer";
+"preferences.sidebar" = "Seitenleiste";
+"preferences.sidebar.covers" = "Playlist-Cover";
+"preferences.sidebar.covers.hidden" = "Ausgeblendet";
+"preferences.sidebar.covers.small" = "Klein";
+"preferences.sidebar.covers.medium" = "Mittel";
+"preferences.sidebar.covers.large" = "Groß";
+"playlist.move_to" = "Verschieben nach";
+"playlist.move_to.library" = "Bibliothek";
+"preferences.search" = "Suchen";
+"preferences.about" = "Über";
 "preferences.shortcuts" = "Kurzbefehle";
 "preferences.shortcut.sidebar" = "Seitenleiste ein-/ausblenden";
 "preferences.shortcut.space" = "Leertaste";
@@ -247,6 +267,9 @@
 
 /* Playlist Context Menu & Alerts */
 "playlist.menu.edit_details" = "Details bearbeiten";
+"playlist.filter" = "In Playlist suchen";
+"playlist.filter.none" = "Keine Treffer";
+"playlist.sort.order" = "Playlist-Reihenfolge";
 "playlist.menu.delete" = "Playlist löschen";
 "playlist.menu.unfollow" = "Playlist entfolgen";
 "playlist.menu.follow" = "Playlist folgen";

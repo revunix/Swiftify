@@ -67,7 +67,15 @@ final class SearchService {
 
         do {
             let page = try await fetch(kind, query: query, offset: results.nextOffset[kind] ?? 0)
-            store.appendSearchResults(page.ids, to: kind, sent: page.sent, pageSize: Self.pageSize, for: query, onto: results.id)
+            store.appendSearchResults(
+                page.ids,
+                to: kind,
+                sent: page.sent,
+                total: page.total,
+                pageSize: Self.pageSize,
+                for: query,
+                onto: results.id,
+            )
         } catch {
             debugLog("SearchService", "More \(kind) for \(query) failed: \(error)")
         }
@@ -75,28 +83,28 @@ final class SearchService {
 
     /// One page of one kind: searched, its entities upserted, and their ids returned with how
     /// many rows Spotify sent, unreadable ones included, which is what paging counts.
-    private func fetch(_ kind: SearchKind, query: String, offset: Int) async throws -> (ids: [String], sent: Int) {
+    private func fetch(_ kind: SearchKind, query: String, offset: Int) async throws -> (ids: [String], sent: Int, total: Int?) {
         switch kind {
         case .tracks:
             let found = try await partner.searchTracks(query, offset: offset, limit: Self.pageSize)
             let tracks = found.entities.compactMap(Track.init(pathfinder:))
             store.upsertTracks(tracks)
-            return (tracks.map(\.id), found.sent)
+            return (tracks.map(\.id), found.sent, found.totalCount)
         case .albums:
             let found = try await partner.searchAlbums(query, offset: offset, limit: Self.pageSize)
             let albums = found.entities.compactMap(Album.init(pathfinder:))
             store.upsertAlbums(albums)
-            return (albums.map(\.id), found.sent)
+            return (albums.map(\.id), found.sent, found.totalCount)
         case .artists:
             let found = try await partner.searchArtists(query, offset: offset, limit: Self.pageSize)
             let artists = found.entities.compactMap(Artist.init(pathfinder:))
             store.upsertArtists(artists)
-            return (artists.map(\.id), found.sent)
+            return (artists.map(\.id), found.sent, found.totalCount)
         case .playlists:
             let found = try await partner.searchPlaylists(query, offset: offset, limit: Self.pageSize)
             let playlists = found.entities.compactMap(Playlist.init(pathfinder:))
             store.upsertPlaylists(playlists)
-            return (playlists.map(\.id), found.sent)
+            return (playlists.map(\.id), found.sent, found.totalCount)
         }
     }
 
@@ -140,7 +148,7 @@ final class SearchService {
 
         var results = SearchResults()
         for (kind, page) in try await [(SearchKind.tracks, tracks), (.albums, albums), (.artists, artists), (.playlists, playlists)] {
-            results.append(page.ids, to: kind, sent: page.sent, pageSize: Self.pageSize)
+            results.append(page.ids, to: kind, sent: page.sent, total: page.total, pageSize: Self.pageSize)
         }
         return results
     }

@@ -128,7 +128,7 @@ final class PlayerModel {
 
 /// A row of the queue: a track, by its id into the store's tables, which hold its name and
 /// artwork, and where it comes from.
-struct QueueEntry {
+struct QueueEntry: Equatable {
     let trackId: String
     let provider: TrackProvider
     /// The row's uid, where the cluster gives it one.

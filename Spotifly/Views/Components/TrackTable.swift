@@ -96,6 +96,8 @@ struct TrackTable: View {
     /// The track the menu's "New Playlist…" was chosen for. Held here: a menu's content cannot
     /// present anything of its own.
     @State private var newPlaylistTrackId: String?
+    /// The row whose Song Info sheet is open.
+    @State private var infoRow: TrackTableRow?
 
     private var sortedRows: [TrackTableRow] {
         sortOrder.isEmpty ? rows : rows.sorted(using: sortOrder)
@@ -154,10 +156,12 @@ struct TrackTable: View {
             TableColumn(Text(verbatim: "")) { row in
                 RowActions(row: row, currentSection: currentSection, selectionId: selectionId) {
                     newPlaylistTrackId = row.track.id
+                } showInfo: {
+                    infoRow = row
                 }
                 .modifier(cellEnvironment)
             }
-            .width(56)
+            .width(76)
         } rows: {
             // Draggable while the rows are in the list's own order, where an index means a place
             // in it; a page that lets them move says so with `reorder`.
@@ -185,6 +189,7 @@ struct TrackTable: View {
                 playRow(row)
             }
         }
+        .scrollContentBackground(.hidden)
         .playerBarClearance()
         // One check for every row's heart, rather than one per row as it scrolls in; again when
         // the rows change, which a queue does at the same count.
@@ -200,6 +205,10 @@ struct TrackTable: View {
             trackId: newPlaylistTrackId,
             onAdded: {},
         )
+        .sheet(item: $infoRow) { row in
+            TrackInfoView(track: row.track, addedAt: row.addedAt)
+                .modifier(cellEnvironment)
+        }
     }
 
     /// The objects the cells and the menu read, handed to them again: a cell is hosted by the
@@ -327,12 +336,18 @@ private struct TitleCell: View {
     }
 }
 
-/// The heart, red while the track is a favorite, and the track menu.
-private struct RowActions: View {
+/// The heart, red while the track is a favorite, the info button and the track menu. A playlist
+/// row asks for them only while the pointer is over it, as Music's own list does, keeping the
+/// row to the ellipsis at rest.
+struct RowActions: View {
     let row: TrackTableRow
     let currentSection: NavigationItem
     let selectionId: String?
     let newPlaylist: () -> Void
+    let showInfo: () -> Void
+    var showsSecondaryActions = true
+    /// False where the row already carries the favourite heart in its own column.
+    var showsHeart = true
 
     @Environment(AppStore.self) private var store
     @Environment(TrackService.self) private var trackService
@@ -342,20 +357,33 @@ private struct RowActions: View {
         let isFavorite = store.isFavorite(row.track.id)
 
         HStack(spacing: 4) {
-            Button {
-                Task {
-                    do {
-                        try await trackService.toggleFavorite(trackId: row.track.id)
-                    } catch {
-                        playbackViewModel.errorMessage = String(localized: "error.update_favorite \(error.localizedDescription)")
-                    }
-                }
-            } label: {
-                Image(systemName: isFavorite ? "heart.fill" : "heart")
-                    .foregroundStyle(isFavorite ? Color.red : Color.secondary)
+            Button(action: showInfo) {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .named(.favoriteToggle(isFavorited: isFavorite))
+            .help("track.info.title")
+            .opacity(showsSecondaryActions ? 1 : 0)
+            .allowsHitTesting(showsSecondaryActions)
+
+            if showsHeart {
+                Button {
+                    Task {
+                        do {
+                            try await trackService.toggleFavorite(trackId: row.track.id)
+                        } catch {
+                            playbackViewModel.errorMessage = String(localized: "error.update_favorite \(error.localizedDescription)")
+                        }
+                    }
+                } label: {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(isFavorite ? Color.red : Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .named(.favoriteToggle(isFavorited: isFavorite))
+                .opacity(showsSecondaryActions ? 1 : 0)
+                .allowsHitTesting(showsSecondaryActions)
+            }
 
             Menu {
                 RowMenu(row: row, currentSection: currentSection, selectionId: selectionId, newPlaylist: newPlaylist)
@@ -373,7 +401,7 @@ private struct RowActions: View {
 }
 
 /// The track menu for a row. "New Playlist…" hands the track to the table, which shows the prompt.
-private struct RowMenu: View {
+struct RowMenu: View {
     let row: TrackTableRow
     let currentSection: NavigationItem
     let selectionId: String?

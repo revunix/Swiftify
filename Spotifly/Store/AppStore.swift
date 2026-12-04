@@ -60,6 +60,17 @@ final class AppStore {
     var artistsPagination = PaginationState()
     var favoritesPagination = PaginationState()
 
+    // MARK: - Playlist Hierarchy
+
+    /// The playlist library as `libraryV3` nests it, for the sidebar. The flat
+    /// `userPlaylistIds` above stays the list the rest of the app reads; this is the tree of
+    /// playlists and folders, and each folder's rows arrive only once it is opened.
+    private(set) var playlistHierarchyRows: [PlaylistLibraryRow] = []
+    private(set) var playlistFolderRows: [String: [PlaylistLibraryRow]] = [:]
+    private(set) var playlistFolders: [String: PlaylistFolder] = [:]
+    private(set) var playlistFolderPaginations: [String: PaginationState] = [:]
+    var playlistHierarchyPagination = PaginationState()
+
     // MARK: - Search State
 
     static let searchResultsLimit = 5
@@ -294,6 +305,54 @@ final class AppStore {
         }
     }
 
+    // MARK: - Playlist Hierarchy
+
+    func upsertFolder(_ folder: PlaylistFolder) {
+        playlistFolders[folder.uri] = folder
+    }
+
+    /// A folder's paging state, whether or not it has been opened yet.
+    func folderPagination(_ folderUri: String) -> PaginationState {
+        playlistFolderPaginations[folderUri] ?? PaginationState()
+    }
+
+    /// Applies one page of a level of the tree. `folderUri` nil is the root; `reset` replaces
+    /// that level's rows instead of appending, as the first page of a page turn does.
+    func applyPlaylistLibraryRows(
+        _ rows: [PlaylistLibraryRow],
+        in folderUri: String?,
+        reset: Bool,
+    ) {
+        guard let folderUri else {
+            if reset {
+                playlistHierarchyRows = rows
+            } else {
+                playlistHierarchyRows.append(contentsOf: rows)
+            }
+            return
+        }
+
+        if reset {
+            playlistFolderRows[folderUri] = rows
+        } else {
+            playlistFolderRows[folderUri, default: []].append(contentsOf: rows)
+        }
+    }
+
+    /// Forgets the tree before a refresh. Folder names stay: the rows that name them come back
+    /// with the next page, and an expanded folder reloads its contents through its load row.
+    func resetPlaylistHierarchy() {
+        playlistHierarchyPagination.reset()
+        playlistHierarchyRows = []
+        playlistFolderRows = [:]
+        playlistFolderPaginations = [:]
+    }
+
+    func resetFolderContents(_ folderUri: String) {
+        playlistFolderRows[folderUri] = nil
+        playlistFolderPaginations[folderUri] = nil
+    }
+
     // MARK: - Library Paging
 
     /// Runs one page of a paged library list: hands `load` the offset to ask for, and records
@@ -338,6 +397,37 @@ final class AppStore {
             // A superseded run's error is its replacement's business, not the list's.
             if !Task.isCancelled, !isCancellation(error) {
                 self[keyPath: pagination].failure = LoadFailure(error)
+            }
+            throw error
+        }
+    }
+
+    /// The same sequence as `loadLibraryPage`, for a folder's page: folders are keyed while the
+    /// tree is read, so their paging state lives in a dictionary rather than in a stored property
+    /// and cannot be addressed by key path.
+    func loadFolderPage(
+        _ folderUri: String,
+        _ load: (_ offset: Int) async throws -> (received: Int, total: Int),
+    ) async throws {
+        let offset = playlistFolderPaginations[folderUri, default: PaginationState()].nextOffset ?? 0
+        playlistFolderPaginations[folderUri, default: PaginationState()].isLoading = true
+        playlistFolderPaginations[folderUri]?.failure = nil
+
+        defer {
+            if !Task.isCancelled {
+                playlistFolderPaginations[folderUri]?.isLoading = false
+            }
+        }
+
+        do {
+            let page = try await load(offset)
+            try Task.checkCancellation()
+
+            playlistFolderPaginations[folderUri]?.isLoaded = true
+            playlistFolderPaginations[folderUri]?.advance(by: page.received, total: page.total)
+        } catch {
+            if !Task.isCancelled, !isCancellation(error) {
+                playlistFolderPaginations[folderUri]?.failure = LoadFailure(error)
             }
             throw error
         }
@@ -506,6 +596,14 @@ final class AppStore {
     func addPlaylistToUserLibrary(_ playlist: Playlist) {
         upsertPlaylist(playlist)
         userPlaylistIds.insert(playlist.id, at: 0)
+
+        // The tree is what the sidebar draws, so a playlist Spotify has just put in the library
+        // has to appear there too. It goes at the root, which is where a created or followed
+        // playlist lands. Only once the tree exists: inserting into an unloaded one would hide
+        // every other playlist behind a "loaded" flag that is still false.
+        if playlistHierarchyPagination.isLoaded, !playlistHierarchyContains(.playlist(playlist.id)) {
+            playlistHierarchyRows.insert(.playlist(playlist.id), at: 0)
+        }
     }
 
     /// Remove playlist from user's library
@@ -513,6 +611,16 @@ final class AppStore {
         userPlaylistIds.removeAll { $0 == playlistId }
         playlists.removeValue(forKey: playlistId)
         deletedEntitySelections.insert(.playlist(id: playlistId))
+
+        playlistHierarchyRows.removeAll { $0 == .playlist(playlistId) }
+        for folderUri in Array(playlistFolderRows.keys) {
+            playlistFolderRows[folderUri]?.removeAll { $0 == .playlist(playlistId) }
+        }
+    }
+
+    private func playlistHierarchyContains(_ row: PlaylistLibraryRow) -> Bool {
+        playlistHierarchyRows.contains(row)
+            || playlistFolderRows.values.contains { $0.contains(row) }
     }
 
     /// Remove album from user's library
@@ -569,9 +677,17 @@ final class AppStore {
     /// Adds a further page of one kind to `query`'s results, if they are still kept and still
     /// the run it was loaded for (`SearchResults.id`): a search run again meanwhile starts its
     /// offsets over, and a page from the old run would skip past a page of the new.
-    func appendSearchResults(_ ids: [String], to kind: SearchKind, sent: Int, pageSize: Int, for query: String, onto run: UUID) {
+    func appendSearchResults(
+        _ ids: [String],
+        to kind: SearchKind,
+        sent: Int,
+        total: Int?,
+        pageSize: Int,
+        for query: String,
+        onto run: UUID,
+    ) {
         guard searchResultsByQuery[query]?.id == run else { return }
-        searchResultsByQuery[query]?.append(ids, to: kind, sent: sent, pageSize: pageSize)
+        searchResultsByQuery[query]?.append(ids, to: kind, sent: sent, total: total, pageSize: pageSize)
     }
 
     /// Why the last search for `query` failed, where it was the last to fail.

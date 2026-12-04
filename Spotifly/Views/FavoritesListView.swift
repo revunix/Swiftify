@@ -98,7 +98,7 @@ struct FavoritesListView: View {
 
     private var header: some View {
         let tracks = store.favoriteTracks
-        return DetailHeader(kind: String(localized: "detail.kind.playlist"), title: String(localized: "nav.favorites")) {
+        return DetailHeader(title: String(localized: "nav.favorites")) {
             RoundedRectangle(cornerRadius: 10)
                 .fill(LinearGradient(
                     colors: [Color(red: 1, green: 0.56, blue: 0.64), Color(red: 0.88, green: 0.14, blue: 0.37)],

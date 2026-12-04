@@ -20,30 +20,12 @@ struct LoggedInDetailRouterView: View {
 
     var body: some View {
         switch navigationCoordinator.selectedNavigationItem {
-        case .albums:
-            if let albumId = navigationCoordinator.selectedAlbumId {
-                AlbumDetailView(albumId: albumId)
-                    .id(albumId)
-            } else {
-                Text("empty.select_album")
-                    .foregroundStyle(.secondary)
-            }
-
         case .artists:
             if let artistId = navigationCoordinator.selectedArtistId {
                 ArtistDetailView(artistId: artistId)
                     .id(artistId)
             } else {
                 Text("empty.select_artist")
-                    .foregroundStyle(.secondary)
-            }
-
-        case .playlists:
-            if let playlistId = navigationCoordinator.selectedPlaylistId {
-                PlaylistDetailView(playlistId: playlistId)
-                    .id(playlistId)
-            } else {
-                Text("empty.select_playlist")
                     .foregroundStyle(.secondary)
             }
 

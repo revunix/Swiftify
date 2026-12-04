@@ -37,7 +37,9 @@ struct ImageSet: Hashable, Encodable {
     func url(for points: CGFloat, scale: CGFloat = 2.0) -> URL? {
         guard !variants.isEmpty else { return nil }
         let target = Int(points * scale)
-        let threshold = target * 4 / 5
+        // At least the pixels the view will draw: an 80%-size variant was upscaled by a quarter
+        // on a 2× display, which read as a soft or pixelated cover.
+        let threshold = target
         // Smallest variant >= threshold, fallback to largest
         let best = variants.reversed().first(where: { $0.size >= threshold })
         return (best ?? variants.first)?.url
@@ -233,6 +235,12 @@ struct Playlist: Identifiable, Hashable, Encodable {
         items.map(\.trackId)
     }
 
+    /// When the playlist last gained a track, as far as what is loaded says. Spotify reports an
+    /// `addedAt` per entry, not an edit timestamp, so a removal or a reorder does not move this.
+    var lastUpdatedAt: Date? {
+        items.compactMap(\.addedAt).max()
+    }
+
     /// Memberwise initializer with all fields
     init(
         id: String,
@@ -263,6 +271,36 @@ struct Playlist: Identifiable, Hashable, Encodable {
     }
 }
 
+/// A playlist folder, as `libraryV3` nests the library.
+///
+/// **Keyed by its full uri, not by a hash.** The last component of
+/// `spotify:user:<user>:folder:<hash>` is not an id the rest of the store can use, and the same
+/// hash need not mean the same folder for two accounts. `uri` is therefore both the identity and
+/// the value `libraryV3` takes as `folderUri` to list the folder's contents.
+struct PlaylistFolder: Identifiable, Hashable {
+    let uri: String
+    var name: String
+    /// The rows Spotify says the folder holds, subfolders included; nil when it did not say.
+    var childCount: Int?
+
+    var id: String {
+        uri
+    }
+}
+
+/// One row of the playlist tree the sidebar draws: a playlist, or a folder holding more rows.
+enum PlaylistLibraryRow: Hashable, Identifiable {
+    case playlist(String)
+    case folder(String)
+
+    var id: String {
+        switch self {
+        case let .playlist(playlistId): "playlist:\(playlistId)"
+        case let .folder(folderUri): "folder:\(folderUri)"
+        }
+    }
+}
+
 /// One entry in a playlist: a track, and the id of *this occurrence* of it.
 ///
 /// The `uid` is what the client's own API mutates by — `removeFromPlaylist` and
@@ -276,6 +314,16 @@ struct PlaylistItem: Identifiable, Hashable, Encodable {
     /// Stable per occurrence, assigned by Spotify.
     let uid: String
     let trackId: String
+
+    /// When this entry was added, as Spotify reports it. Nil for a row added optimistically,
+    /// whose uid is local until the reload.
+    let addedAt: Date?
+
+    init(uid: String, trackId: String, addedAt: Date? = nil) {
+        self.uid = uid
+        self.trackId = trackId
+        self.addedAt = addedAt
+    }
 
     /// `Identifiable` on the uid rather than the track: two rows for the same song are two
     /// rows, and a `ForEach` keyed by track id would treat them as one.
@@ -408,6 +456,8 @@ struct SearchResults: Encodable {
     private(set) var nextOffset: [SearchKind: Int] = [:]
     /// The kinds whose last page came back short, so there is nothing more to load.
     private(set) var exhausted: Set<SearchKind> = []
+    /// What Spotify says each kind holds in all, which the filter chips show.
+    private(set) var totals: [SearchKind: Int] = [:]
 
     var trackIds: [String] {
         ids(for: .tracks)
@@ -432,10 +482,13 @@ struct SearchResults: Encodable {
 
     /// Adds a page of one kind: its ids, leaving out those already listed, and how many results
     /// Spotify sent for it, which a page short of `pageSize` marks as the last.
-    mutating func append(_ newIds: [String], to kind: SearchKind, sent: Int, pageSize: Int) {
+    mutating func append(_ newIds: [String], to kind: SearchKind, sent: Int, total: Int? = nil, pageSize: Int) {
         let known = Set(ids(for: kind))
         ids[kind, default: []] += newIds.uniqued().filter { !known.contains($0) }
         nextOffset[kind, default: 0] += sent
+        if let total {
+            totals[kind] = total
+        }
         if sent < pageSize {
             exhausted.insert(kind)
         }
@@ -450,6 +503,7 @@ struct SearchResults: Encodable {
             .playlists: playlists.map(\.id).uniqued(),
             .tracks: tracks.map(\.id).uniqued(),
         ]
+        totals = ids.mapValues(\.count)
     }
 }
 

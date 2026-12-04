@@ -274,6 +274,11 @@ nonisolated struct PathfinderPlaylist: Decodable, Sendable {
     let images: Images?
     let ownerV2: PathfinderOwner?
 
+    /// A folder's own counts. It decodes as this type, so its fields live here; both are nil for
+    /// a playlist.
+    let folderCount: Int?
+    let playlistCount: Int?
+
     /// **Kind-checked**, unlike the other entities here, because this type also decodes the
     /// *folders* `libraryV3` returns alongside playlists: a folder carries a `uri` and a `name`
     /// and so decodes perfectly well, and only the uri's kind tells the two apart. Nil here is

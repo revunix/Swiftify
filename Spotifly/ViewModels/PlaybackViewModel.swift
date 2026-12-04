@@ -936,6 +936,29 @@ final class PlaybackViewModel {
         currentTrackId.flatMap { store?.tracks[$0] }
     }
 
+    /// The queue entries the user removed in the drawer, by uid (or track id where the cluster
+    /// gave none). Spotify's Connect queue has no remove command, so a removed entry is skipped
+    /// when it comes up rather than played.
+    private var removedQueueEntries: Set<String> = []
+
+    /// Removes an upcoming entry, or skips it at once where it is the track playing.
+    func removeFromQueue(_ entry: QueueEntry) {
+        let key = entry.uid ?? entry.trackId
+        removedQueueEntries.insert(key)
+
+        if let current = player.queueEntries.currentTrack, (current.uid ?? current.trackId) == key {
+            removedQueueEntries.remove(key)
+            next()
+        }
+    }
+
+    private func skipRemovedQueueEntry(_ entry: QueueEntry?) {
+        guard let entry else { return }
+        let key = entry.uid ?? entry.trackId
+        guard removedQueueEntries.remove(key) != nil else { return }
+        next()
+    }
+
     /// The current track's length as the bar's scrubber and Control Center show it, or nil
     /// while none is known; see `displayedDuration(reportedMs:storedMs:)`.
     var displayedDurationMs: UInt32? {
@@ -1077,6 +1100,11 @@ final class PlaybackViewModel {
         Task { [weak self, player] in
             for await state in Observations({ player.playback }) {
                 self?.handlePlaybackStateUpdate(state)
+            }
+        }
+        Task { [weak self, player] in
+            for await entry in Observations({ player.queueEntries.currentTrack }) {
+                self?.skipRemovedQueueEntry(entry)
             }
         }
     }

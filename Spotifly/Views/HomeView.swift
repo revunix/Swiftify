@@ -1,5 +1,5 @@
 //
-//  StartpageView.swift
+//  HomeView.swift
 //  Spotifly
 //
 //  The start page: what was played last, the listener's top tracks and artists, and playlists.
@@ -7,12 +7,12 @@
 
 import SwiftUI
 
-/// The start page, in the redesign's four sections (`plans/done/redesign-home.md`).
+/// Home, in the redesign's four sections (`plans/done/redesign-home.md`).
 ///
 /// "Zuletzt gehört" is one shelf of Spotify's own `home` page, the one that lists the contexts
 /// last played; the top tracks and artists come from `userTopContent`, a range at a time; the
 /// playlists are the library's.
-struct StartpageView: View {
+struct HomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(HomeService.self) private var homeService
     @Environment(PlaylistService.self) private var playlistService
@@ -31,6 +31,12 @@ struct StartpageView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                Text("nav.startpage")
+                    .font(.system(size: 30, weight: .bold))
+                    .padding(.horizontal, 28)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+
                 if let recent = store.recentlyPlayedSection {
                     SectionHeader(Text("home.recently_played"))
                     CardRow {
@@ -41,16 +47,22 @@ struct StartpageView: View {
                 }
 
                 SectionHeader(title: Text("home.top_tracks")) {
-                    Picker("home.range", selection: $range) {
-                        ForEach(TopContentRange.allCases, id: \.self) { range in
-                            Text(range.titleKey).tag(range)
+                    GlassEffectContainer(spacing: 6) {
+                        HStack(spacing: 6) {
+                            ForEach(TopContentRange.allCases, id: \.self) { option in
+                                if option == range {
+                                    rangeButton(option)
+                                        .buttonStyle(.glassProminent)
+                                } else {
+                                    rangeButton(option)
+                                        .buttonStyle(.glass)
+                                }
+                            }
                         }
                     }
-                    .pickerStyle(.segmented)
-                    // Never focused: a focused picker takes the space bar, which plays and pauses.
+                    // Never focused: a focused control takes the space bar, which plays and
+                    // pauses.
                     .focusable(false)
-                    .labelsHidden()
-                    .fixedSize()
                 }
                 topTracks
 
@@ -131,6 +143,21 @@ struct StartpageView: View {
     }
 
     // MARK: - Top tracks
+
+    /// One range as a glass button; the selected one gets the prominent style, which the header
+    /// applies.
+    private func rangeButton(_ option: TopContentRange) -> some View {
+        Button {
+            range = option
+        } label: {
+            Text(option.titleKey)
+                .font(.callout)
+                .padding(.horizontal, 10)
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+        .help(option.titleKey)
+    }
 
     private var topTrackList: [Track] {
         (store.topContent[range]?.trackIds ?? []).compactMap { store.tracks[$0] }

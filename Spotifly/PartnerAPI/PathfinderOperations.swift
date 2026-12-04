@@ -211,6 +211,18 @@ nonisolated struct PathfinderOperation: Sendable, Equatable {
         name: "profileAttributes",
         sha256Hash: "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0",
     )
+
+    /// The looping Canvas video for a track, where Spotify has one.
+    ///
+    /// Unlike the hashes above, this one was not harvested from the live web player: it comes
+    /// from a third-party client (`Wolframe-spotify-canvas`, January 2026), so it is a
+    /// candidate until this app's credentials answer it. The stored document answers
+    /// `data.trackUnion.canvas.url`; a track without a Canvas answers without a `canvas` field
+    /// rather than with an error.
+    static let canvas = PathfinderOperation(
+        name: "canvas",
+        sha256Hash: "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f",
+    )
 }
 
 /// For operations that declare no variables at all — `{}` on the wire, which is what the

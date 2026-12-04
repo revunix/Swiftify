@@ -339,6 +339,28 @@ nonisolated struct PartnerAPI: Sendable {
         try await libraryPage(filter: LibraryFilter.playlists, offset: offset, limit: limit)
     }
 
+    /// One level of the playlist library's tree: the root when `folderUri` is nil, or that
+    /// folder's direct children.
+    ///
+    /// `flatten: false` is what makes folders exist at all, and `folderUri` scopes the answer to
+    /// one level. The flat list above stays flat on purpose: it is what the start page, the
+    /// overview grid and everything keyed on `userPlaylistIds` read, and it is the fallback when
+    /// the tree cannot be read.
+    func libraryPlaylistHierarchy(
+        folderUri: String?,
+        offset: Int,
+        limit: Int = LibraryFilter.pageLimit,
+    ) async throws -> PathfinderLibraryPage<PathfinderPlaylist> {
+        try await libraryPage(
+            filter: LibraryFilter.playlists,
+            offset: offset,
+            limit: limit,
+            flatten: false,
+            folderUri: folderUri,
+            includeFoldersWhenFlattening: true,
+        )
+    }
+
     /// One page of the user's saved albums, in the order `sort` names, which Spotify applies to
     /// the whole list.
     func libraryAlbums(offset: Int, sort: AlbumSort = .recentlyAdded, limit: Int = LibraryFilter.pageLimit) async throws
@@ -362,6 +384,9 @@ nonisolated struct PartnerAPI: Sendable {
         offset: Int,
         limit: Int,
         order: String? = nil,
+        flatten: Bool = true,
+        folderUri: String? = nil,
+        includeFoldersWhenFlattening: Bool = false,
     ) async throws -> PathfinderLibraryPage<Entity> {
         let response: PathfinderLibraryResponse<Entity> = try await query(
             .libraryV3,
@@ -370,6 +395,9 @@ nonisolated struct PartnerAPI: Sendable {
                 offset: offset,
                 limit: limit,
                 order: order,
+                flatten: flatten,
+                folderUri: folderUri,
+                includeFoldersWhenFlattening: includeFoldersWhenFlattening,
             ),
         )
 
@@ -518,6 +546,36 @@ nonisolated struct PartnerAPI: Sendable {
         }
 
         return try decode(sent.body, operation: operation)
+    }
+
+    /// The looping Canvas video for a track, or nil when Spotify has none.
+    ///
+    /// The stored document selects `data.trackUnion.canvas.url`, an MP4. A track without a
+    /// Canvas answers with no `canvas` object, so this is a normal nil rather than an error;
+    /// callers show the cover in either case.
+    func canvas(trackURI: String) async throws -> URL? {
+        struct Variables: Encodable, Sendable {
+            let trackUri: String
+        }
+
+        struct Envelope: Decodable, Sendable {
+            let data: Payload?
+
+            struct Payload: Decodable, Sendable {
+                let trackUnion: TrackUnion?
+            }
+
+            struct TrackUnion: Decodable, Sendable {
+                let canvas: Canvas?
+            }
+
+            struct Canvas: Decodable, Sendable {
+                let url: URL?
+            }
+        }
+
+        let response: Envelope = try await query(.canvas, variables: Variables(trackUri: trackURI))
+        return response.data?.trackUnion?.canvas?.url
     }
 
     private static func failure(

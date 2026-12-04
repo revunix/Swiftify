@@ -7,66 +7,84 @@
 
 import SwiftUI
 
-/// The search page with nothing typed: the searches made last, which run again on a click, kept
-/// on this Mac only. The toolbar's field takes the focus as it opens.
+/// The search page with nothing typed: the searches made last, as cards that run again on a
+/// click, kept on this Mac only. The toolbar's field takes the focus as it opens.
 struct SearchHomeView: View {
     @Environment(SearchService.self) private var searchService
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
 
-    var body: some View {
-        Group {
-            if searchService.recentSearches.isEmpty {
-                ContentUnavailableView(
-                    "search.no_recent",
-                    systemImage: "magnifyingglass",
-                    description: Text("search.no_recent_description"),
-                )
-            } else {
-                Form {
-                    Section {
-                        ForEach(searchService.recentSearches, id: \.self) { query in
-                            HStack {
-                                Button {
-                                    // The toolbar's field follows the search shown.
-                                    Task {
-                                        await searchService.search(query: query)
-                                        navigationCoordinator.navigateToSearchResults(query: query)
-                                    }
-                                } label: {
-                                    Text(verbatim: query)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
+    private static let columns = [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)]
 
-                                Button {
-                                    searchService.removeRecentSearch(query)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                }
-                                .buttonStyle(.borderless)
-                                .named("search.remove_recent")
-                            }
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if searchService.recentSearches.isEmpty {
+                    ContentUnavailableView(
+                        "search.no_recent",
+                        systemImage: "magnifyingglass",
+                        description: Text("search.no_recent_description"),
+                    )
+                    .padding(.top, 40)
+                } else {
+                    SectionHeader(title: Text("search.recent")) {
+                        Button("search.clear_recent") {
+                            searchService.clearRecentSearches()
                         }
-                    } header: {
-                        Text("search.recent")
-                    } footer: {
-                        // Beside the footer, not a row of its own: the form boxes every row.
-                        HStack {
-                            Text("search.recent_footer")
-                            Spacer()
-                            Button("search.clear_recent") {
-                                searchService.clearRecentSearches()
-                            }
+                        .buttonStyle(.link)
+                    }
+
+                    LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 12) {
+                        ForEach(searchService.recentSearches, id: \.self) { query in
+                            recentCard(query)
                         }
                     }
+                    .padding(.horizontal, 28)
+
+                    Text("search.recent_footer")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 12)
                 }
-                .formStyle(.grouped)
-                .playerBarClearance()
             }
+            .padding(.bottom, 24)
         }
+        .playerBarClearance()
         .onAppear {
             focusToolbarSearchField()
         }
+    }
+
+    private func recentCard(_ query: String) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                Task {
+                    await searchService.search(query: query)
+                    navigationCoordinator.navigateToSearchResults(query: query)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    Text(verbatim: query)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                searchService.removeRecentSearch(query)
+            } label: {
+                Image(systemName: "xmark")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .named("search.remove_recent")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 10))
     }
 }

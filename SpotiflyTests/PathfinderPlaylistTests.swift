@@ -70,6 +70,9 @@ struct PathfinderPlaylistEntityTests {
             "3CCyVdprlcXui4ZwMw1hNS", "3CCyVdprlcXui4ZwMw1hNS",
         ])
         #expect(entities.playlist.trackCount == 2)
+        // The header's "Updated" is the newest entry's date, which the decode keeps.
+        #expect(entities.playlist.items.first?.addedAt != nil)
+        #expect(entities.playlist.lastUpdatedAt == entities.playlist.items.last?.addedAt)
     }
 
     /// Removing by uid takes one row. The Web API path removed by track uri, which took both.

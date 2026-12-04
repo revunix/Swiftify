@@ -9,42 +9,43 @@ import AppKit
 import SwiftUI
 
 struct NowPlayingBarView: View {
-    @Environment(AppStore.self) private var store
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
     @Environment(TrackService.self) private var trackService
     @Environment(\.displayScale) private var displayScale
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @Environment(PlayerModel.self) private var player
     @Environment(WindowState.self) private var windowState
+    @Environment(DeviceService.self) private var deviceService
 
     @State private var cachedAlbumArtImage: Image?
     private let network = NetworkMonitor.shared
     @State private var cachedAlbumArtURL: String?
-    @State private var showNewPlaylistDialog = false
-    @State private var showPlaylistAddedSuccess = false
     /// What the bar's own width leaves room for. A tier rather than the width, so a resize
     /// redraws the bar only when it crosses one.
     @State private var fit = Fit.everything
 
     @State private var showFullErrorMessage = false
+    @State private var showDevices = false
 
     /// Whether something is currently playing or queued
     private var hasPlayback: Bool {
         playbackViewModel.currentTrackUri != nil
     }
 
-    static let maxBarWidth: CGFloat = 780
-    private static let barHeight: CGFloat = 64
-    private static let barBottomPadding: CGFloat = 14
+    static let maxBarWidth: CGFloat = 720
+    /// The mini player is a window, not a floating bar: it keeps the width the bar had, which
+    /// fits transport, the track and the output controls without stretching across a desktop.
+    static let miniPlayerWidth: CGFloat = 780
+    private static let barHeight: CGFloat = 60
+    private static let barBottomPadding: CGFloat = 12
 
-    /// Under 680 pt the volume, then under 640 pt the time, make room for the title.
+    /// Under 640 pt the time gives way and the title keeps the room.
     private nonisolated enum Fit: Equatable {
         case everything
-        case noVolume
         case noTime
 
         init(width: CGFloat) {
-            self = width >= 680 ? .everything : (width >= 640 ? .noVolume : .noTime)
+            self = width >= 640 ? .everything : .noTime
         }
     }
 
@@ -63,16 +64,8 @@ struct NowPlayingBarView: View {
             .modifier(NowPlayingBarBackground(isMiniPlayerMode: isMini))
             .padding(.horizontal, isMini ? 0 : 20)
             .padding(.bottom, isMini ? 0 : Self.barBottomPadding)
-            .newPlaylistPrompt(
-                isPresented: $showNewPlaylistDialog,
-                trackId: playbackViewModel.currentTrack?.id,
-                onAdded: showSuccessFeedback,
-            )
             .task(id: playbackViewModel.currentTrackId) {
                 await resolveCurrentTrackMetadataIfNeeded()
-            }
-            .task(id: playbackViewModel.currentTrackId) {
-                await resolveCurrentTrackFavoriteStatusIfNeeded()
             }
     }
 
@@ -80,41 +73,63 @@ struct NowPlayingBarView: View {
 
     /// The handoff's three groups: transport, the track, and the track's and output's controls.
     private var playerLayout: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             playbackControls
 
-            HStack(spacing: 10) {
-                albumArt(size: 40)
+            if playbackViewModel.currentTrack == nil {
+                // Music's bar, with nothing playing: the app's mark in the middle.
+                HStack {
+                    Spacer()
+                    if let icon = NSApp.applicationIconImage {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .frame(width: 22, height: 22)
+                            .clipShape(.circle)
+                    }
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                HStack(spacing: 10) {
+                    Button {
+                        openCurrentAlbum()
+                    } label: {
+                        albumArt(size: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(.rect)
+                    .help("now_playing.open_album")
 
-                TrackProgress(showsTime: fit != .noTime, info: trackInfo)
+                    TrackProgress(showsTime: fit != .noTime, info: trackInfoLink)
+                }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity)
 
             trailingControls
         }
         .padding(.leading, 14)
-        .padding(.trailing, 18)
+        .padding(.trailing, 16)
     }
 
     private var trailingControls: some View {
-        HStack(spacing: 2) {
-            favoriteButton
-
-            trackMenu
-
-            // The way to Wiedergabe auf, where the device it plays on is chosen.
+        HStack(spacing: 4) {
+            // Every device the account has, right here; the Speakers page is still a click away
+            // for its detail.
             Button {
                 exitMiniPlayerIfNeeded()
-                navigationCoordinator.selectNavigationItem(.speakers)
+                showDevices.toggle()
             } label: {
-                Image(systemName: "hifispeaker.2")
+                Image(systemName: "airplayaudio")
             }
             .named("now_playing.playing_on")
-
-            if fit == .everything {
-                VolumeControl()
+            .help("nav.speakers")
+            .accessibilityLabel("nav.speakers")
+            .popover(isPresented: $showDevices, arrowEdge: .bottom) {
+                DevicePickerPopover(isPresented: $showDevices)
             }
+
+            VolumeControl()
 
             // The mini player has no inspector, and this is its only way back to the full window
             // that is not in a menu.
@@ -126,13 +141,22 @@ struct NowPlayingBarView: View {
                 }
                 .named("mini_player.restore")
             } else {
-                Toggle(isOn: Bindable(windowState).isInspectorPresented) {
+                // The same accent as the queue button while the drawer is open; a plain button
+                // rather than a toggle, whose selected state was a filled capsule rather than
+                // the lit glyph Music's bar has.
+                Button {
+                    windowState.isInspectorPresented.toggle()
+                } label: {
                     Image(systemName: "sidebar.right")
+                        .foregroundStyle(windowState.isInspectorPresented ? Color.accentColor : Color.accentColor.opacity(0.55))
                 }
-                .toggleStyle(.button)
+                .buttonStyle(.plain)
                 .named("inspector.title")
+                .help("inspector.title")
+                .accessibilityLabel("inspector.title")
             }
         }
+        .font(.system(size: 14, weight: .medium))
         .buttonStyle(.borderless)
     }
 
@@ -226,10 +250,10 @@ struct NowPlayingBarView: View {
                     }
             } else if let track = playbackViewModel.currentTrack {
                 Text(track.name)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text(track.artistName)
-                    .font(.subheadline)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -237,14 +261,40 @@ struct NowPlayingBarView: View {
         .animation(.easeInOut(duration: 0.2), value: playbackViewModel.errorMessage)
     }
 
+    /// The title and artist, clickable while something plays: the way to the album it is on.
+    @ViewBuilder
+    private var trackInfoLink: some View {
+        if playbackViewModel.errorMessage == nil, playbackViewModel.currentTrack?.albumId != nil {
+            Button {
+                openCurrentAlbum()
+            } label: {
+                trackInfo
+            }
+            .buttonStyle(.plain)
+            .contentShape(.rect)
+            .help("now_playing.open_album")
+        } else {
+            trackInfo
+        }
+    }
+
+    private func openCurrentAlbum() {
+        guard let albumId = playbackViewModel.currentTrack?.albumId else { return }
+        exitMiniPlayerIfNeeded()
+        navigationCoordinator.navigateToAlbumSection(albumId: albumId)
+    }
+
     private var playbackControls: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             shuffleToggle
 
             Button {
                 playbackViewModel.previous()
             } label: {
                 Image(systemName: "backward.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 28, height: 34)
+                    .contentShape(.rect)
             }
             .named("menu.previous_track")
             .disabled(!hasPlayback)
@@ -257,8 +307,8 @@ struct NowPlayingBarView: View {
                 }
             } label: {
                 Image(systemName: playbackViewModel.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22))
-                    .frame(width: 38, height: 38)
+                    .font(.system(size: 21))
+                    .frame(width: 36, height: 36)
                     .contentShape(.circle)
             }
             .named(playbackViewModel.isPlaying ? "action.pause" : "action.play")
@@ -267,12 +317,16 @@ struct NowPlayingBarView: View {
                 playbackViewModel.next()
             } label: {
                 Image(systemName: "forward.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 28, height: 34)
+                    .contentShape(.rect)
             }
             .named("menu.next_track")
             .disabled(!playbackViewModel.hasNext)
 
             repeatButton
         }
+        .font(.system(size: 14, weight: .medium))
         .buttonStyle(.borderless)
     }
 
@@ -302,10 +356,11 @@ struct NowPlayingBarView: View {
             playbackViewModel.cycleRepeat()
         } label: {
             Image(systemName: mode == .track ? "repeat.1" : "repeat")
-                .foregroundStyle(mode == .off ? Color.primary : Color.accentColor)
+                .foregroundStyle(mode == .off ? Color.accentColor.opacity(0.55) : Color.accentColor)
         }
         // Greyed out only where it would switch repeat on and cannot: a radio. Once on, as
         // repeat-one carried into a radio, its next step leads back to off, which is allowed.
+        .buttonStyle(.plain)
         .disabled(!hasPlayback || (mode == .off && !playbackViewModel.canRepeat))
         .accessibilityLabel(repeatName(mode))
         .help(mode == .off && !playbackViewModel.canRepeat ? "repeat.unavailable" : repeatName(mode))
@@ -317,24 +372,6 @@ struct NowPlayingBarView: View {
         case .context: "repeat.context"
         case .track: "repeat.track"
         }
-    }
-
-    /// Whether the current track is favorited (from global store)
-    private var isCurrentTrackFavorited: Bool {
-        guard let trackId = playbackViewModel.currentTrackId else { return false }
-        return store.isFavorite(trackId)
-    }
-
-    private var favoriteButton: some View {
-        Button {
-            Task {
-                await playbackViewModel.toggleCurrentTrackFavorite()
-            }
-        } label: {
-            Image(systemName: isCurrentTrackFavorited ? "heart.fill" : "heart")
-                .foregroundStyle(isCurrentTrackFavorited ? Color.red : Color.primary)
-        }
-        .named(.favoriteToggle(isFavorited: isCurrentTrackFavorited))
     }
 
     private func resolveCurrentTrackMetadataIfNeeded() async {
@@ -350,71 +387,9 @@ struct NowPlayingBarView: View {
         }
     }
 
-    /// Resolves the heart for whatever is playing.
-    ///
-    /// `ensureFavoriteStatuses`, not `refreshFavoriteStatuses`: this runs from `.task(id:)`,
-    /// which restarts every time the view *appears*, not only when the track changes — and this
-    /// bar re-appears often, since it is an overlay on a region that swaps between two- and
-    /// three-column layouts as you navigate. A forced refresh made each of those a real
-    /// `/me/tracks/contains` request: one continuously playing track drew seven of them in under
-    /// two minutes, all returning the same answer.
-    ///
-    /// What that costs is picking up a favorite toggled on another device while this track plays.
-    /// It is a fair trade — every other list in the app already resolves statuses through the
-    /// cache, so this makes the bar consistent rather than uniquely stale — and the real fix is
-    /// Spotify's collection change feed, which the Rust path received over Mercury and dropped
-    /// unread, and which nothing subscribes to at all now (`plans/done/single-grant-partner-api.md`,
-    /// task 12). Polling on view re-appearance was never going to be the right mechanism for that.
-    private func resolveCurrentTrackFavoriteStatusIfNeeded() async {
-        guard let trackId = playbackViewModel.currentTrackId else { return }
-
-        await trackService.ensureFavoriteStatuses(trackIds: [trackId])
-    }
-
-    @ViewBuilder
-    private var trackMenu: some View {
-        if let track = playbackViewModel.currentTrack {
-            Menu {
-                TrackContextMenu(
-                    track: track,
-                    currentSection: .queue,
-                    selectionId: nil,
-                    // The now-playing bar knows the song, never which playlist row it came
-                    // from — and with no playlist selected there is nothing to remove from
-                    // anyway.
-                    itemUid: nil,
-                    showNewPlaylistDialog: $showNewPlaylistDialog,
-                    onPlaylistAdded: showSuccessFeedback,
-                    onNavigate: exitMiniPlayerIfNeeded,
-                )
-            } label: {
-                // A menu takes its accessibility name from its label, not from a modifier.
-                Label("action.more", systemImage: showPlaylistAddedSuccess ? "checkmark.circle.fill" : "ellipsis")
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(showPlaylistAddedSuccess ? Color.accentColor : Color.primary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-                    .animation(.easeInOut(duration: 0.2), value: showPlaylistAddedSuccess)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(showPlaylistAddedSuccess)
-            .help("action.more")
-        }
-    }
-
     private func exitMiniPlayerIfNeeded() {
         if isMini {
             windowState.toggleMiniPlayerMode()
-        }
-    }
-
-    private func showSuccessFeedback() {
-        showPlaylistAddedSuccess = true
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            showPlaylistAddedSuccess = false
         }
     }
 }
@@ -465,7 +440,7 @@ private struct TrackProgress<Info: View>: View {
                     in: 0 ... Double(max(durationMs, 1)),
                 )
                 .controlSize(.mini)
-                .frame(height: 10)
+                .frame(height: 8)
                 // Its value is milliseconds, which accessibility would read out as they are.
                 .accessibilityLabel("now_playing.position")
                 .accessibilityValue(Text("now_playing.position_value \(position) \(duration)"))
@@ -486,35 +461,60 @@ private struct VolumeControl: View {
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @Environment(PlayerModel.self) private var player
 
+    /// The slider is not in the bar: the speaker opens it, as Music's does, so the bar keeps the
+    /// width for the title and time.
+    @State private var isShowingSlider = false
+
     var body: some View {
-        let volume = playbackViewModel.sliderVolume * 100
+        let volume = playbackViewModel.sliderVolume
         let refused = playbackViewModel.sliderRefused
 
-        HStack(spacing: 4) {
-            Image(systemName: volume == 0 ? "speaker.fill" : (volume < 50 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
-                .accessibilityHidden(true)
-
-            Slider(
-                value: Binding(
-                    get: { volume },
-                    set: { playbackViewModel.setVolumeFromSlider($0 / 100) },
-                ),
-                in: 0 ... 100,
-            )
-            .controlSize(.small)
-            .frame(width: 72)
-            .disabled(refused)
-            .accessibilityLabel("volume.title")
-            .accessibilityValue(Text(volume / 100, format: .percent.precision(.fractionLength(0))))
+        Button {
+            isShowingSlider.toggle()
+        } label: {
+            Image(systemName: icon(for: volume))
+                .foregroundStyle(.primary)
+                .frame(width: 24, height: 24)
+                .contentShape(.rect)
         }
-        .padding(.horizontal, 4)
+        .buttonStyle(.borderless)
         .help(helpText(refused: refused))
+        .accessibilityLabel("volume.title")
+        .popover(isPresented: $isShowingSlider, arrowEdge: .bottom) {
+            HStack(spacing: 10) {
+                Image(systemName: "speaker.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+
+                Slider(
+                    value: Binding(
+                        get: { volume },
+                        set: { playbackViewModel.setVolumeFromSlider($0) },
+                    ),
+                    in: 0 ... 1,
+                )
+                .controlSize(.small)
+                .frame(width: 180)
+                .disabled(refused)
+                .accessibilityLabel("volume.title")
+                .accessibilityValue(Text(volume, format: .percent.precision(.fractionLength(0))))
+            }
+            .padding(14)
+        }
     }
 
-    /// Why the slider is greyed, if a device is the reason.
+    private func icon(for volume: Double) -> String {
+        if volume == 0 {
+            "speaker.fill"
+        } else if volume < 0.5 {
+            "speaker.wave.1.fill"
+        } else {
+            "speaker.wave.3.fill"
+        }
+    }
+
+    /// Why the volume cannot be changed, if a device is the reason.
     private func helpText(refused: Bool) -> Text {
         if refused, let device = player.activeDevice {
             Text("volume.device_controls_itself \(device.name)")
@@ -530,14 +530,25 @@ private struct VolumeControl: View {
 private struct NowPlayingBarBackground: ViewModifier {
     let isMiniPlayerMode: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
+
     func body(content: Content) -> some View {
         if isMiniPlayerMode {
             content
                 .background(Color(NSColor.windowBackgroundColor))
         } else {
+            // A neutral glass, not the cover's colour, with a hairline edge that separates it
+            // from the page.
             content
-                .glassEffect(.regular, in: .capsule)
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
+                .glassEffect(
+                    .regular.tint(colorScheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.16)),
+                    in: .capsule,
+                )
+                .overlay {
+                    Capsule()
+                        .strokeBorder(.white.opacity(colorScheme == .dark ? 0.12 : 0.5), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
         }
     }
 }
@@ -550,5 +561,72 @@ extension View {
         safeAreaInset(edge: .bottom) {
             Spacer().frame(height: NowPlayingBarView.contentClearance)
         }
+    }
+}
+
+/// The player bar's AirPlay popover: every Connect device, the active one ticked, and a click
+/// that transfers playback there.
+private struct DevicePickerPopover: View {
+    @Binding var isPresented: Bool
+
+    @Environment(PlayerModel.self) private var player
+    @Environment(DeviceService.self) private var deviceService
+    @Environment(NavigationCoordinator.self) private var navigationCoordinator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("nav.speakers")
+                .font(.headline)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+
+            if player.devices.isEmpty {
+                Text("speakers.empty")
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+            } else {
+                ForEach(player.devices) { device in
+                    Button {
+                        Task {
+                            if await deviceService.transferPlayback(to: device) {
+                                isPresented = false
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: deviceService.deviceIcon(for: device.type))
+                                .frame(width: 18)
+                            Text(device.name)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if device.isActive {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .contentShape(.rect)
+                        .background(
+                            device.isActive ? Color.accentColor.opacity(0.12) : Color.clear,
+                            in: .rect(cornerRadius: 6),
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider()
+                .padding(.vertical, 4)
+
+            Button("nav.speakers") {
+                isPresented = false
+                navigationCoordinator.selectNavigationItem(.speakers)
+            }
+            .buttonStyle(.link)
+            .padding(.horizontal, 10)
+        }
+        .padding(10)
+        .frame(width: 280)
     }
 }

@@ -59,12 +59,63 @@ nonisolated struct PathfinderLibraryPage<Entity: Decodable & Sendable>: Decodabl
 /// the app stores.
 nonisolated struct PathfinderLibraryItem<Entity: Decodable & Sendable>: Decodable, Sendable {
     struct Wrapper: Decodable, Sendable {
+        /// `LibraryPlaylistResponse` or `LibraryFolderResponse`, and other kinds the app skips.
+        /// The kind is the only thing that tells a folder from a playlist: both carry a `uri`
+        /// and a `name` and decode as the same type.
+        let typename: String?
+        /// The entry's own uri, which a folder needs even though its `data` is not a playlist.
+        let uri: String?
         let data: Entity?
+
+        private enum CodingKeys: String, CodingKey {
+            case typename = "__typename"
+            case uri = "_uri"
+            case data
+        }
+
+        var isFolder: Bool {
+            typename?.contains("Folder") == true
+        }
     }
 
     let addedAt: PathfinderTimestamp?
     let pinned: Bool?
     let item: Wrapper?
+}
+
+/// One row of the playlist library tree, as `libraryV3` returns it with `flatten: false`.
+nonisolated enum PathfinderPlaylistEntry: Sendable {
+    case playlist(PathfinderPlaylist)
+    case folder(uri: String, name: String, childCount: Int?)
+}
+
+extension PathfinderLibraryPage where Entity == PathfinderPlaylist {
+    /// The page's rows with their kind resolved, which `entities` cannot do: it drops folders by
+    /// the kind check in `PathfinderPlaylist.id`, while the sidebar has to draw them.
+    var playlistEntries: [PathfinderPlaylistEntry] {
+        (items ?? []).compactMap { item in
+            guard let wrapper = item.item else { return nil }
+
+            if wrapper.isFolder {
+                guard let uri = wrapper.uri ?? wrapper.data?.uri,
+                      let name = wrapper.data?.name
+                else {
+                    return nil
+                }
+
+                let folderCount = wrapper.data?.folderCount
+                let playlistCount = wrapper.data?.playlistCount
+                let childCount = folderCount == nil && playlistCount == nil
+                    ? nil
+                    : (folderCount ?? 0) + (playlistCount ?? 0)
+
+                return .folder(uri: uri, name: name, childCount: childCount)
+            }
+
+            guard let playlist = wrapper.data, let id = playlist.id, !id.isEmpty else { return nil }
+            return .playlist(playlist)
+        }
+    }
 }
 
 /// `{ "isoString": "2026-08-13T07:12:40Z" }`, which is how this API spells every timestamp.

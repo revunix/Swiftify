@@ -47,6 +47,7 @@ final class LoggedInSession {
 ///
 /// Not observed: views follow `isSignedIn`, which is set after the session is started.
 @MainActor
+@Observable
 final class LoggedInSessions {
     /// The session, while the account is signed in; for the windows, and for the menu
     /// commands, which have no window of their own.

@@ -11,35 +11,246 @@ import SwiftUI
 /// The handoff's offline cache, Dock and notification switches, volume levelling and Autoplay
 /// have nothing behind them here, so they are not offered.
 struct PreferencesView: View {
+    var sessions: LoggedInSessions?
+
+    @State private var section: PreferencesSection? = .general
+    @State private var search = ""
+
+    private var profile: UserProfile? {
+        sessions?.current?.store.userProfile
+    }
+
     var body: some View {
-        // Each tab its own height, so the window fits the tab shown, as a settings window does.
-        TabView {
-            Tab("preferences.general", systemImage: "gearshape") {
-                GeneralSettingsView()
-                    .settingsPage(height: 90)
+        NavigationSplitView {
+            List(selection: $section) {
+                accountCard
+
+                if search.isEmpty {
+                    ForEach(PreferencesGroup.allCases) { group in
+                        Section(group.title) {
+                            ForEach(group.sections) { item in
+                                sidebarRow(item)
+                            }
+                        }
+                    }
+                } else {
+                    let matches = PreferencesSection.allCases.filter {
+                        String(localized: $0.title).localizedStandardContains(search)
+                    }
+                    if matches.isEmpty {
+                        Text("preferences.search.none")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Section("preferences.search.results") {
+                            ForEach(matches) { item in
+                                resultRow(item)
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .toolbar(removing: .sidebarToggle)
+            .searchable(text: $search, placement: .sidebar, prompt: Text("preferences.search"))
+            .onSubmit(of: .search) {
+                if let first = PreferencesSection.allCases.first(where: {
+                    String(localized: $0.title).localizedStandardContains(search)
+                }) {
+                    section = first
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 236, max: 268)
+        } detail: {
+            Group {
+                switch section ?? .general {
+                case .general:
+                    GeneralSettingsView()
+                case .playback:
+                    PlaybackSettingsView()
+                case .shortcuts:
+                    ShortcutsSettingsView()
+                case .about:
+                    AboutSettingsView()
+                }
+            }
+            .navigationTitle(Text((section ?? .general).title))
+        }
+        .toolbar(removing: .sidebarToggle)
+        .frame(minWidth: 920, idealWidth: 1000, minHeight: 540, idealHeight: 720)
+    }
+
+    /// The account at the top, as OrangeFlix's settings have it.
+    private var accountCard: some View {
+        HStack(spacing: 10) {
+            ProfileAvatarView(userProfile: profile, size: 32)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(profile?.displayName ?? String(localized: "preferences.account.signed_out"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text("preferences.account.subtitle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
-            Tab("preferences.playback", systemImage: "speaker.wave.3") {
-                PlaybackSettingsView()
-                    .settingsPage(height: 280)
-            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5)
+        .padding(.horizontal, 4)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+        )
+    }
 
-            Tab("preferences.shortcuts", systemImage: "command") {
-                ShortcutsSettingsView()
-                    .settingsPage(height: 420)
+    private func sidebarRow(_ item: PreferencesSection) -> some View {
+        let chosen = item == section
+        return HStack(spacing: 9) {
+            SettingsBadge(symbol: item.icon, color: item.color)
+            Text(item.title)
+                .font(.system(size: 13, weight: chosen ? .semibold : .regular))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+        .tag(item)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(chosen ? Color.primary.opacity(0.08) : Color.clear)
+                .padding(.horizontal, 8)
+        )
+    }
+
+    /// A search hit, named with the section it opens, as OrangeFlix's sidebar does.
+    private func resultRow(_ item: PreferencesSection) -> some View {
+        Button {
+            section = item
+            search = ""
+        } label: {
+            HStack(spacing: 9) {
+                SettingsBadge(symbol: item.icon, color: item.color)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .font(.system(size: 12.5))
+                    Text(item.group.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private enum PreferencesGroup: String, CaseIterable, Identifiable {
+    case app, system
+
+    var id: String {
+        rawValue
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .app: "preferences.group.app"
+        case .system: "preferences.group.system"
+        }
+    }
+
+    var sections: [PreferencesSection] {
+        switch self {
+        case .app: [.general, .playback]
+        case .system: [.shortcuts, .about]
         }
     }
 }
 
-private extension View {
-    /// A tab of the window: 600 pt wide, the height given, and the version at its foot.
-    func settingsPage(height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            frame(height: height)
-            VersionFooter()
+private enum PreferencesSection: String, CaseIterable, Identifiable {
+    case general, playback, shortcuts, about
+
+    var id: String {
+        rawValue
+    }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .general: "preferences.general"
+        case .playback: "preferences.playback"
+        case .shortcuts: "preferences.shortcuts"
+        case .about: "preferences.about"
         }
-        .frame(width: 600)
+    }
+
+    var icon: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .playback: "speaker.wave.3.fill"
+        case .shortcuts: "command"
+        case .about: "info.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .general: .gray
+        case .playback: .purple
+        case .shortcuts: .blue
+        case .about: .orange
+        }
+    }
+
+    var group: PreferencesGroup {
+        switch self {
+        case .general, .playback: .app
+        case .shortcuts, .about: .system
+        }
+    }
+}
+
+/// The redesigned sidebar's badge: a rounded square in the area's colour with its symbol in
+/// white, as OrangeFlix's settings have.
+private struct SettingsBadge: View {
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [color, color.opacity(0.65)],
+                    startPoint: .top,
+                    endPoint: .bottom,
+                ),
+            )
+            .overlay {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 22, height: 22)
+    }
+}
+
+private struct AboutSettingsView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "music.note.house.fill")
+                .font(.system(size: 56))
+                .foregroundStyle(.tint)
+            Text("app.name")
+                .font(.title.bold())
+            Text(verbatim: DeviceInfo.appVersion)
+                .foregroundStyle(.secondary)
+            Link(destination: URL(string: "https://github.com/ralph/Spotifly")!) {
+                Text(verbatim: "github.com/ralph/Spotifly")
+            }
+            Spacer()
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -47,9 +258,20 @@ private extension View {
 
 private struct GeneralSettingsView: View {
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode: AppearanceMode = .system
+    @AppStorage("sidebarPlaylistCoverSize") private var sidebarCoverSize = 20.0
 
     var body: some View {
         Form {
+            Section("preferences.sidebar") {
+                Picker("preferences.sidebar.covers", selection: $sidebarCoverSize) {
+                    Text("preferences.sidebar.covers.hidden").tag(0.0)
+                    Text("preferences.sidebar.covers.small").tag(16.0)
+                    Text("preferences.sidebar.covers.medium").tag(20.0)
+                    Text("preferences.sidebar.covers.large").tag(24.0)
+                }
+                .pickerStyle(.segmented)
+            }
+
             Picker("preferences.appearance", selection: Binding(
                 get: { appearanceMode },
                 set: { newValue in
@@ -72,8 +294,14 @@ private struct GeneralSettingsView: View {
 
 /// What plays on this Mac: Spotify's Soloist, the only player, and its key.
 private struct PlaybackSettingsView: View {
+    @AppStorage("showTrackCanvas") private var showTrackCanvas = true
+
     var body: some View {
         Form {
+            Section {
+                Toggle("preferences.playback.canvas", isOn: $showTrackCanvas)
+            }
+
             SoloistSection()
         }
         .formStyle(.grouped)
@@ -250,28 +478,5 @@ private struct ShortcutsSettingsView: View {
             }
         }
         .formStyle(.grouped)
-    }
-}
-
-// MARK: - Footer
-
-/// The version and where the source lives, under every tab.
-private struct VersionFooter: View {
-    private var version: String {
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "\(DeviceInfo.appVersion) (\(build))"
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(verbatim: "\(String(localized: "app.name")) \(version)")
-            Text("metadata.separator")
-            Link(destination: URL(string: "https://github.com/ralph/Spotifly")!) {
-                Text(verbatim: "github.com/ralph/Spotifly")
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.vertical, 10)
     }
 }

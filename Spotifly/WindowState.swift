@@ -19,8 +19,8 @@ final class WindowState {
     private var savedWindowFrame: NSRect?
 
     /// Wide enough for the whole bar, volume and time included.
-    static let miniPlayerSize = NSSize(width: NowPlayingBarView.maxBarWidth, height: 96)
-    static let defaultSize = NSSize(width: 800, height: 600)
+    static let miniPlayerSize = NSSize(width: NowPlayingBarView.miniPlayerWidth, height: 96)
+    static let defaultSize = NSSize(width: 1100, height: 720)
 
     func toggleMiniPlayerMode() {
         if isMiniPlayerMode {

@@ -115,7 +115,7 @@ struct ArtistDetailView: View {
     private func header(_ artist: Artist) -> some View {
         let isFollowed = store.userArtistIds.contains(artistId)
 
-        return DetailHeader(kind: String(localized: "detail.kind.artist"), title: artist.name) {
+        return DetailHeader(title: artist.name) {
             Artwork.detailHeader(artist.images, shape: AnyShape(.circle), symbol: "person.fill")
         } metadata: {
             EmptyView()
