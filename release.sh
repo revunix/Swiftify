@@ -11,13 +11,15 @@
 # REQUIREMENTS:
 #   - Xcode installed with Apple Developer account configured
 #   - GitHub CLI (gh) installed and authenticated
-#   - Write access to ralph/spotifly and ralph/homebrew-spotifly repositories
+#   - Write access to the app repository on GitHub
+#   - The Sparkle signing key in the login Keychain (see RELEASE.md)
 #
 # The build is signed with Developer ID and notarized by Apple.
-# Releases are published to ralph/spotifly (main repo).
-# The homebrew-spotifly formula is updated to point to the new release.
+# Releases and the Sparkle update feed are published to this repository.
 
 set -e  # Exit on error
+
+APP_REPO="${APP_REPO:-revunix/Swiftify}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -38,7 +40,7 @@ echo -e "\n${YELLOW}Current version: ${VERSION}${NC}"
 
 # Check if this version already exists as a release
 REPLACE_EXISTING=false
-if gh release view "v${VERSION}" --repo ralph/spotifly &> /dev/null; then
+if gh release view "v${VERSION}" --repo "$APP_REPO" &> /dev/null; then
     echo -e "${YELLOW}Warning: Release v${VERSION} already exists!${NC}"
     read -p "Do you want to replace it? (y/N): " -n 1 -r
     echo
@@ -113,9 +115,10 @@ fi
 ZIP_NAME="Swiftify-${VERSION}.zip"
 echo -e "\n${YELLOW}Creating archive: ${ZIP_NAME}${NC}"
 
-cd "$EXPORT_DIR"
-zip -r -q "${OLDPWD}/${ZIP_NAME}" Swiftify.app
-cd "${OLDPWD}"
+# ditto, not `zip`: zip follows symlinks by default, and Sparkle.framework is full of them
+# (Versions/Current, Sparkle, Autoupdate). Flattening those changes the sealed bundle and can
+# invalidate its signature once the archive is extracted.
+ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "${PWD}/${ZIP_NAME}"
 
 # Calculate SHA256 for Homebrew formula
 SHA256=$(shasum -a 256 "${ZIP_NAME}" | awk '{print $1}')
@@ -124,30 +127,45 @@ echo -e "${GREEN}SHA256: ${SHA256}${NC}"
 # Delete existing release if replacing
 if [ "$REPLACE_EXISTING" = true ]; then
     echo -e "\n${YELLOW}Deleting existing release v${VERSION}...${NC}"
-    gh release delete "v${VERSION}" --yes --repo ralph/spotifly 2>/dev/null || true
-    gh release delete "v${VERSION}" --yes --repo ralph/homebrew-spotifly 2>/dev/null || true
-    # Also delete the tags, on both repos: a release delete leaves its tag, and the recreate
-    # below reuses it rather than moving it, so the replacement would point at the first
-    # attempt's commit. Named per repo rather than pushed to `origin`, which from here is
-    # only ever the app repo.
-    gh api -X DELETE "repos/ralph/spotifly/git/refs/tags/v${VERSION}" &>/dev/null || true
-    gh api -X DELETE "repos/ralph/homebrew-spotifly/git/refs/tags/v${VERSION}" &>/dev/null || true
+    gh release delete "v${VERSION}" --yes --repo "$APP_REPO" 2>/dev/null || true
+    # Also delete the tag: a release delete leaves it behind, and the recreate below reuses it
+    # rather than moving it, so the replacement would point at the first attempt's commit.
+    gh api -X DELETE "repos/${APP_REPO}/git/refs/tags/v${VERSION}" &>/dev/null || true
     git tag -d "v${VERSION}" &>/dev/null || true
 fi
 
 # Extract changelog entry for this version
-CHANGELOG_FILE="$HOME/code/spotifly/spotifly-code/CHANGELOG.md"
+CHANGELOG_FILE="${PWD}/CHANGELOG.md"
 CHANGELOG_ENTRY=""
 if [ -f "$CHANGELOG_FILE" ]; then
     # Extract the section for this version (from ## [VERSION] to next ## or end)
     CHANGELOG_ENTRY=$(awk "/^## \[${VERSION}\]/{flag=1; next} /^## \[/{flag=0} flag" "$CHANGELOG_FILE")
 fi
 
-# Create GitHub releases (both main repo and homebrew-spotifly for now)
-echo -e "\n${YELLOW}Creating GitHub release v${VERSION} on ralph/spotifly...${NC}"
+# The update feed Sparkle reads. Take the last release's copy first, so this machine does not
+# have to keep every archive: the new item is added to the feed's existing items.
+echo -e "\n${YELLOW}Preparing update feed (appcast.xml)...${NC}"
+gh release download latest --pattern appcast.xml --dir "$PWD" --repo "$APP_REPO" --clobber 2>/dev/null || true
+
+APPCAST_ARGS=(
+    --zip "${PWD}/${ZIP_NAME}"
+    --version "${VERSION}"
+    --build "${BUILD_NUMBER}"
+    --repo "${APP_REPO}"
+    --appcast "${PWD}/appcast.xml"
+)
+if [ "$REPLACE_EXISTING" = true ]; then
+    APPCAST_ARGS+=(--replace)
+fi
+"${PWD}/script/appcast.sh" "${APPCAST_ARGS[@]}"
+
+# Create the GitHub release with the feed as an asset: Info.plist points Sparkle at
+# /releases/latest/download/appcast.xml, so the release GitHub calls latest has to carry it.
+echo -e "\n${YELLOW}Creating GitHub release v${VERSION} on ${APP_REPO}...${NC}"
 
 gh release create "v${VERSION}" \
     "${ZIP_NAME}" \
+    "appcast.xml" \
     --title "Swiftify ${VERSION}" \
     --notes "## What's New
 
@@ -160,44 +178,20 @@ ${CHANGELOG_ENTRY}
 
 **Note:** This version is signed and notarized with Apple Developer ID. No Gatekeeper warnings!
 
-[Full Changelog](https://github.com/ralph/spotifly/blob/main/CHANGELOG.md)" \
-    --repo ralph/spotifly
+[Full Changelog](https://github.com/${APP_REPO}/blob/main/CHANGELOG.md)" \
+    --repo "$APP_REPO"
 
-# Also create on homebrew-spotifly (temporary, until app is in official Homebrew)
-echo -e "${YELLOW}Creating GitHub release v${VERSION} on ralph/homebrew-spotifly...${NC}"
-gh release delete "v${VERSION}" --yes --repo ralph/homebrew-spotifly 2>/dev/null || true
-
-gh release create "v${VERSION}" \
-    "${ZIP_NAME}" \
-    --title "Swiftify ${VERSION}" \
-    --notes "## What's New
-
-${CHANGELOG_ENTRY}
-
-## Download and Install
-
-- **Homebrew**: \`brew install ralph/spotifly/spotifly\`
-- **Manual**: Download Swiftify-${VERSION}.zip, extract, and move to Applications
-
-**Note:** This version is signed and notarized with Apple Developer ID. No Gatekeeper warnings!
-
-[Full Changelog](https://github.com/ralph/spotifly/blob/main/CHANGELOG.md)" \
-    --repo ralph/homebrew-spotifly
-
-# Update 'latest' tag on both repos
+# Update the 'latest' tag. The tag has to go with the release: deleting a release leaves its
+# tag behind, and `gh release create` reuses an existing one rather than moving it — so without
+# this the 'latest' release keeps pointing at whatever commit first created the tag.
 echo -e "${YELLOW}Updating 'latest' tag...${NC}"
 cp "${ZIP_NAME}" "Swiftify-latest.zip"
 
-# Main repo
-# The tag has to go with the release: deleting a release leaves its tag behind, and
-# `gh release create` reuses an existing one rather than moving it — so without this the
-# 'latest' release keeps pointing at whatever commit first created the tag. Its assets are
-# still replaced, but the source-code links serve that old tree, and GitHub orders releases
-# by tag date, which buries 'latest' at the bottom of the page.
-gh release delete latest --yes --repo ralph/spotifly 2>/dev/null || true
-gh api -X DELETE repos/ralph/spotifly/git/refs/tags/latest &>/dev/null || true
+gh release delete latest --yes --repo "$APP_REPO" 2>/dev/null || true
+gh api -X DELETE "repos/${APP_REPO}/git/refs/tags/latest" &>/dev/null || true
 gh release create latest \
     "${ZIP_NAME}" \
+    "appcast.xml" \
     --title "Swiftify (Latest)" \
     --notes "Latest stable release of Swiftify (v${VERSION})
 
@@ -210,35 +204,14 @@ ${CHANGELOG_ENTRY}
 - **Homebrew**: \`brew install ralph/spotifly/spotifly\`
 - **Manual**: Download Swiftify-latest.zip, extract, and move to Applications
 
-[Full Changelog](https://github.com/ralph/spotifly/blob/main/CHANGELOG.md) · [All Releases](https://github.com/ralph/spotifly/releases)" \
-    --repo ralph/spotifly
-gh release upload latest "Swiftify-latest.zip" --clobber --repo ralph/spotifly
+[Full Changelog](https://github.com/${APP_REPO}/blob/main/CHANGELOG.md) · [All Releases](https://github.com/${APP_REPO}/releases)" \
+    --repo "$APP_REPO"
+gh release upload latest "Swiftify-latest.zip" "appcast.xml" --clobber --repo "$APP_REPO"
 
-# homebrew-spotifly (temporary)
-gh release delete latest --yes --repo ralph/homebrew-spotifly 2>/dev/null || true
-gh api -X DELETE repos/ralph/homebrew-spotifly/git/refs/tags/latest &>/dev/null || true
-gh release create latest \
-    "${ZIP_NAME}" \
-    --title "Swiftify (Latest)" \
-    --notes "Latest stable release of Swiftify (v${VERSION})
-
-## What's New
-
-${CHANGELOG_ENTRY}
-
-## Download and Install
-
-- **Homebrew**: \`brew install ralph/spotifly/spotifly\`
-- **Manual**: Download Swiftify-latest.zip, extract, and move to Applications
-
-[Full Changelog](https://github.com/ralph/spotifly/blob/main/CHANGELOG.md) · [All Releases](https://github.com/ralph/spotifly/releases)" \
-    --repo ralph/homebrew-spotifly
-gh release upload latest "Swiftify-latest.zip" --clobber --repo ralph/homebrew-spotifly
-
-echo -e "\n${GREEN}Releases created successfully on both repos!${NC}"
+echo -e "\n${GREEN}Release created successfully!${NC}"
 echo ""
-echo -e "Main repo: https://github.com/ralph/spotifly/releases/download/v${VERSION}/${ZIP_NAME}"
-echo -e "Homebrew tap: https://github.com/ralph/homebrew-spotifly/releases/download/v${VERSION}/${ZIP_NAME}"
+echo -e "Release: https://github.com/${APP_REPO}/releases/download/v${VERSION}/${ZIP_NAME}"
+echo -e "Update feed: https://github.com/${APP_REPO}/releases/latest/download/appcast.xml"
 
 # Update Homebrew Cask formula
 echo -e "\n${YELLOW}Updating Homebrew Cask formula...${NC}"

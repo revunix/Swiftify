@@ -92,4 +92,9 @@ public nonisolated struct DeviceInfo: Sendable {
     static var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
+
+    /// The app's build number, which Sparkle compares to decide whether a release is newer.
+    static var appBuild: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    }
 }

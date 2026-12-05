@@ -41,6 +41,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             endSearchEditing(onClickOf: event)
             return event
         }
+
+        #if DEBUG
+            // Lets a UI check land on a named Settings pane without clicking through the
+            // sidebar, which UI tests cannot do without accessibility access.
+            if ProcessInfo.processInfo.environment["SPOTIFLY_DEBUG_SETTINGS"] != nil {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    NSApp.activate(ignoringOtherApps: true)
+                    // The app menu's own item, rather than `sendAction:`, which SwiftUI answers
+                    // without bringing the Settings scene up.
+                    guard let menu = NSApp.mainMenu?.items.first?.submenu,
+                          let index = menu.items.firstIndex(where: {
+                              $0.action == Selector(("showSettingsWindow:"))
+                          })
+                    else {
+                        debugLog("AppDelegate", "SPOTIFLY_DEBUG_SETTINGS found no Settings menu item")
+                        return
+                    }
+                    menu.performActionForItem(at: index)
+                    debugLog("AppDelegate", "SPOTIFLY_DEBUG_SETTINGS opened Settings")
+                }
+            }
+        #endif
     }
 
     /// Holds the quit until the session has shut down, whose disconnect takes its device off
@@ -192,6 +215,14 @@ struct SwiftifyCommands: Commands {
     var body: some Commands {
         // Replace default New Window command
         CommandGroup(replacing: .newItem) {}
+
+        // "Check for Updates…", under About, where a Mac app keeps it. Left out of the
+        // unit-test host, which builds these commands too but must not reach the network.
+        CommandGroup(after: .appInfo) {
+            if !SwiftifyApp.hostsUnitTests {
+                CheckForUpdatesView(updater: UpdaterModel.shared)
+            }
+        }
 
         // The View menu, as in Music. Only a signed-in window has a player to shrink to.
         CommandGroup(after: .sidebar) {

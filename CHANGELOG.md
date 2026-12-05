@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-05
+
 ### Added
+- **Swiftify updates itself from GitHub Releases.** Sparkle 2 checks a signed appcast once a day, offers the new version with its release notes, verifies its EdDSA signature, installs it and relaunches. The app menu carries **Check for Updates…** as well (`Updater`, `Info.plist`, `script/appcast.sh`, `release.sh`).
+- **Settings → Updates shows the installed version and the update choices.** It carries the build number, a **Check Now** button, and switches for the daily check and for installing without asking (`UpdatesSettingsView`, `PreferencesView`).
 - **Playlists open at once after a restart.** The tracks of every playlist opened on this Mac are kept in `Application Support/Swiftify/playlist-cache.json`, alongside the tracks they name, so the page draws from that copy before the network answers; the same run then checks the playlist against Spotify in the background and replaces its rows only when the uids changed. The document is bounded to the 200 most recently used playlists, written on a debounce, and Settings → General can clear it (`PlaylistCache`, `PlaylistService`, `PreferencesView`).
 - **Adding a track to a playlist opens a searchable picker.** The submenu listed the owned playlists a menu could hold, which was not all of them; a right-click's "Add to Playlist" and the drawer's glass button now open a sheet with a field over the account's own playlists, a tick on the one just added to, and the new-playlist dialog still beside it (`AddToPlaylistPicker`, `TrackContextMenu`, `NowPlayingBarView`, `NowPlayingInspector`).
 - **The playing track can be filed into a playlist from the player bar and from the Now Playing drawer.** A right-click on the bar's cover or its title opens the track's own menu — favouriting, Play Next, radio, and "Add to Playlist" with the account's playlists or a new one — and the drawer's title carries the same menu behind a small glass circle, over the Canvas (`NowPlayingBarView`, `NowPlayingInspector`, `TrackContextMenu`).

@@ -1,0 +1,19 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Swiftify</title>
+        <link>https://github.com/revunix/Swiftify</link>
+        <description>Swiftify updates</description>
+        <language>en</language>
+        <item>
+            <title>Version 2.0.1</title>
+            <link>https://github.com/revunix/Swiftify/releases/tag/v2.0.1</link>
+            <sparkle:version>12</sparkle:version>
+            <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+            <pubDate>Sat, 05 Dec 2026 17:43:14 +0000</pubDate>
+            <sparkle:releaseNotesLink>https://github.com/revunix/Swiftify/releases/tag/v2.0.1</sparkle:releaseNotesLink>
+            <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/revunix/Swiftify/releases/download/v2.0.1/Swiftify-2.0.1.zip" length="6243864" type="application/octet-stream" sparkle:edSignature="CkjoXsF1wT7HvCldJa9hT5ftaG/bhFH+2NHp5LXuuuubWO709p8qyJNbFIcx4yzTpXr6NI4d8JVvolFtowYNCQ==" />
+        </item>
+    </channel>
+</rss>

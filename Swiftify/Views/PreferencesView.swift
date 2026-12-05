@@ -17,9 +17,22 @@ struct PreferencesView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var history: [PreferencesSection] = [.general]
+    @State private var history: [PreferencesSection] = [Self.initialSection]
     @State private var historyIndex = 0
     @State private var search = ""
+
+    /// The pane the window opens on. Normally General; a debug run can ask for another, so a
+    /// check can land on it without clicking through the sidebar.
+    private static var initialSection: PreferencesSection {
+        #if DEBUG
+            if let name = ProcessInfo.processInfo.environment["SPOTIFLY_DEBUG_SETTINGS"],
+               let section = PreferencesSection(rawValue: name)
+            {
+                return section
+            }
+        #endif
+        return .general
+    }
 
     private var section: PreferencesSection {
         history[historyIndex]
@@ -253,6 +266,8 @@ struct PreferencesView: View {
             AppearanceSettingsView()
         case .playback:
             PlaybackSettingsView()
+        case .updates:
+            UpdatesSettingsView()
         case .shortcuts:
             ShortcutsSettingsView()
         case .about:
@@ -335,14 +350,14 @@ private enum PreferencesGroup: String, CaseIterable, Identifiable {
 
     var sections: [PreferencesSection] {
         switch self {
-        case .app: [.general, .appearance, .playback]
+        case .app: [.general, .appearance, .playback, .updates]
         case .system: [.account, .shortcuts, .about]
         }
     }
 }
 
 private enum PreferencesSection: String, CaseIterable, Identifiable {
-    case general, appearance, playback, account, shortcuts, about
+    case general, appearance, playback, updates, account, shortcuts, about
 
     var id: String {
         rawValue
@@ -354,6 +369,7 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .general: "preferences.general"
         case .appearance: "preferences.appearance"
         case .playback: "preferences.playback"
+        case .updates: "preferences.updates"
         case .shortcuts: "preferences.shortcuts"
         case .about: "preferences.about"
         }
@@ -365,6 +381,7 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .appearance: "paintpalette.fill"
         case .playback: "speaker.wave.3.fill"
+        case .updates: "arrow.triangle.2.circlepath.circle.fill"
         case .shortcuts: "command"
         case .about: "info.circle.fill"
         }
@@ -376,6 +393,7 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .general: .gray
         case .appearance: .indigo
         case .playback: .purple
+        case .updates: .teal
         case .shortcuts: .blue
         case .about: .orange
         }
@@ -384,7 +402,7 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
     var group: PreferencesGroup {
         switch self {
         case .account, .shortcuts, .about: .system
-        case .general, .appearance, .playback: .app
+        case .general, .appearance, .playback, .updates: .app
         }
     }
 
@@ -396,6 +414,7 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .general: "allgemein sidebar seitenleiste covers titelbilder größe size cache"
         case .appearance: "darstellung erscheinungsbild hell dunkel automatisch light dark system theme design farben"
         case .playback: "wiedergabe canvas soloist player qualität quality lossless equalizer"
+        case .updates: "updates update aktualisieren aktualisierung version build sparkle github releases"
         case .shortcuts: "tastenkürzel shortcuts tasten keyboard menü"
         case .about: "über about version lizenz licence entwickler credits"
         }
@@ -1046,6 +1065,63 @@ private struct QualityPicker: View {
                 Text("soloist.quality.next_song")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Updates
+
+/// The Updates page: what is installed, a check on demand, and Sparkle's two automatic
+/// choices. The feed is the appcast `release.sh` publishes with each GitHub release.
+private struct UpdatesSettingsView: View {
+    private var updater: UpdaterModel {
+        .shared
+    }
+
+    var body: some View {
+        SettingsPage {
+            SettingsSection("preferences.updates.installed", footer: "preferences.updates.footer") {
+                SettingsRow("preferences.updates.version", subtitle: "preferences.updates.version.detail") {
+                    HStack(spacing: 8) {
+                        SettingsPill(verbatim: "v\(DeviceInfo.appVersion)")
+                        Text(verbatim: "Build \(DeviceInfo.appBuild)")
+                            .font(.system(size: 11).monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow("preferences.updates.check", subtitle: "preferences.updates.check.detail") {
+                    Button("preferences.updates.check_now") {
+                        updater.checkForUpdates()
+                    }
+                    .controlSize(.small)
+                    .disabled(!updater.canCheckForUpdates)
+                }
+            }
+
+            SettingsSection("preferences.updates.automatic") {
+                SettingsToggleRow(
+                    title: "preferences.updates.automatically_check",
+                    subtitle: "preferences.updates.automatically_check.detail",
+                    isOn: Binding(
+                        get: { updater.automaticallyChecksForUpdates },
+                        set: { updater.automaticallyChecksForUpdates = $0 },
+                    ),
+                )
+
+                SettingsDivider()
+
+                SettingsToggleRow(
+                    title: "preferences.updates.automatically_download",
+                    subtitle: "preferences.updates.automatically_download.detail",
+                    isOn: Binding(
+                        get: { updater.automaticallyDownloadsUpdates },
+                        set: { updater.automaticallyDownloadsUpdates = $0 },
+                    ),
+                )
             }
         }
     }

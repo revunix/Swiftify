@@ -4,8 +4,8 @@ How Swiftify is put together, and how to build, run and debug it.
 
 ## Architecture
 
-Swiftify is a SwiftUI app with no dependencies outside Apple's SDKs. It plays no audio
-itself: Spotify's Soloist, which it downloads from Spotify and runs as a child process, is
+Swiftify is a SwiftUI app whose one dependency outside Apple's SDKs is Sparkle, the updater,
+which Xcode resolves as a Swift package. It plays no audio itself: Spotify's Soloist, which it downloads from Spotify and runs as a child process, is
 this Mac's player. Everything else it needs from Spotify — signing in, the library, search
 and Spotify Connect — it speaks itself, in Swift.
 
@@ -29,6 +29,7 @@ and Spotify Connect — it speaks itself, in Swift.
 | `Swiftify/PartnerAPI/` | The APIs Spotify's own clients use: pathfinder GraphQL at `api-partner.spotify.com` for the library, search and pages, and spclient REST. Every play, transport command and transfer goes over spclient's connect-state (`SpclientAPI.swift`). The public Web API is not used. |
 | `Swiftify/Store/` | The normalized `AppStore` and the services that fill it, and `PlayerModel`, which holds what the UI shows of the player. |
 | `Swiftify/SpotifyPlayer.swift` | The static facade over `LibrespotClient.shared`: the session's lifecycle, transfers, and the tracks an album or playlist queues as. The client publishes its state as snapshots, which `PlayerModel` applies on the main actor. Plays and commands do not go through it: `PlaybackViewModel` sends them over connect-state, to the active device or to Soloist. |
+| `Swiftify/Updater.swift` | Sparkle's `SPUStandardUpdaterController`, the **Check for Updates…** menu item, and the Settings › Updates pane. The appcast is the one published with the app's GitHub releases; the settings let a user turn the daily check and automatic installs on or off. |
 | `Swiftify/Soloist/` | `SoloistEngine` runs Spotify's Soloist, the only player, as a child process, with the key the user enters in Settings → Playback, from Spotify's Soloist dashboard. `SoloistInstaller` downloads it from Spotify and checks that Spotify signed it. Soloist is a Connect device like any other; its loopback WebSocket only says whether it is paired. See `plans/done/soloist-playback.md`. |
 | `Swiftify/SwiftLibrespot/` | Spotify Connect, as a controller. A Swift port of [librespot](https://github.com/librespot-org/librespot)'s protocol handling, which is where the type names come from. It plays nothing. |
 | `…/Core/`, `…/Public/` | `LibrespotSession` owns the dealer and Spirc for one login. `LibrespotClient` mirrors the cluster into `PlayerSnapshot`s, with the device list, and recovers the session after sleep or a lost connection. |
@@ -87,6 +88,7 @@ Debug builds also read a few environment variables that drive playback without t
 | `SPOTIFLY_DEBUG_OPEN=<uri>` | Opens a `spotify:album:`, `spotify:artist:` or `spotify:playlist:` page, for an id nothing in the app leads to |
 | `SPOTIFLY_DEBUG_DEVICE_ID=<id>` | Registers the hidden device under another id, so a second instance is a second controller |
 | `SPOTIFLY_DEBUG_TRANSFER_TO=<name>` with `SPOTIFLY_DEBUG_TRANSFER_TO_AFTER=<s>` | Hands playback to the named device |
+| `SPOTIFLY_DEBUG_SETTINGS=updates` | With a Settings pane's name (`updates`, `playback`, …), opens Settings on that pane 2 s after launch, for checking a pane without clicking through the sidebar |
 | `SPOTIFLY_DEBUG_REINIT_AFTER=<s>` | Rebuilds the session as Speakers → Reconnect does, and logs the bar's track before and after |
 | `SPOTIFLY_DEBUG_RESUME_AFTER=<s>` | Presses Play, as the bar's button does: a resume on the active device, or with none, a transfer of the last playback to Soloist |
 

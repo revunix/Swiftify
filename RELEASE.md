@@ -7,7 +7,8 @@ This document describes how to create and publish a new release of Swiftify.
 - Xcode installed and working
 - **Apple Developer account** (paid, $99/year) configured in Xcode
 - GitHub CLI (`gh`) installed and authenticated
-- Write access to the `ralph/homebrew-spotifly` repository
+- Write access to the `revunix/Swiftify` repository
+- The Sparkle signing key in this Mac's login Keychain (see “Signing updates” below)
 
 ## Release Steps
 
@@ -19,7 +20,9 @@ In Xcode:
 3. Select the **Swiftify** target
 4. Go to the **General** tab
 5. Update the **Version** field (e.g., `1.0`, `1.1`, `2.0`)
-6. The **Build** number can stay the same or be incremented
+6. Increase the **Build** number by one. Sparkle compares this number, not the marketing
+   version: a release whose build number is not higher reaches nobody. The release script
+   refuses to publish one.
 
 ### 2. Commit Your Changes
 
@@ -71,24 +74,73 @@ The script will pause at each step and provide clear instructions:
 After you export the notarized app, the script automatically:
 - Verifies the app is properly signed and notarized
 - Creates a ZIP file
-- Uploads to GitHub Releases in the `ralph/homebrew-spotifly` repository
+- Signs the ZIP with Sparkle's EdDSA key and adds it to `appcast.xml`
+- Uploads the ZIP to a GitHub release tagged `v{VERSION}`
+- Publishes the same ZIP and the update feed on the `latest` release
 - Tags as both `v{VERSION}` and `latest`
-- Updates the Homebrew Cask formula with the new version and SHA256
+- Updates the Homebrew Cask formula with the new version and SHA256, when the tap is checked
+  out locally
 - Commits and pushes the formula changes
 
-### 6. Done!
+### 6. Updates (Sparkle)
 
-The release is complete and published. Users can install immediately:
+Swiftify updates itself with [Sparkle 2](https://sparkle-project.org). The app reads
 
-```bash
-brew upgrade ralph/spotifly/spotifly
+```
+https://github.com/revunix/Swiftify/releases/latest/download/appcast.xml
 ```
 
-Or for new installations:
+which `release.sh` uploads with every release. The feed lists every published version, so a
+user on an older build is offered the next one. `appcast.xml` in the repository is the local
+copy the script extends; commit it with the release if you want its history in git.
+
+Sparkle checks once a day in the background. **Swiftify › Check for Updates…** runs a check
+by hand, and **Settings › Updates** shows the installed version, a **Check Now** button, and
+the two automatic-update switches. Installing an update always asks unless the download
+switch is on.
+
+#### Signing updates
+
+The ZIP is signed so the app can tell an update you published from one somebody else did.
+The private key lives in this Mac's login Keychain; the public key is `SUPublicEDKey` in
+`Swiftify/Info.plist`. The first key was made once with Sparkle's `generate_keys` tool, which
+is in the Sparkle release archive:
 
 ```bash
-brew install ralph/spotifly/spotifly
+~/Library/Application\ Support/Swiftify/SparkleTools/bin/generate_keys
 ```
+
+Back the private key up somewhere safe, outside this repository:
+
+```bash
+~/Library/Application\ Support/Swiftify/SparkleTools/bin/generate_keys \
+  -x ~/Desktop/swiftify-sparkle-private-key
+```
+
+Losing it means existing users cannot be updated without rotating the key. Never commit the
+exported private key.
+
+#### Testing an update
+
+Build and run an older release, quit it, and run it again (Sparkle waits until the second
+launch before its first scheduled check). To force a check, reset its timer first:
+
+```bash
+defaults delete rvdh.Swiftify SULastCheckTime
+```
+
+Then use **Check for Updates…** and watch Console.app for `Sparkle` messages.
+
+### 7. Done!
+
+The release is complete and published. The current build is at:
+
+```
+https://github.com/revunix/Swiftify/releases/latest
+```
+
+Installed copies with Sparkle find it on their next check, and a manual download can be made
+from the same page.
 
 ## What Gets Released?
 
@@ -98,7 +150,8 @@ brew install ralph/spotifly/spotifly
 - **Optimizations**: Full compiler optimizations enabled
 - **Architecture**: arm64 only (Apple Silicon)
 - **ZIP file**: Contains notarized `Swiftify.app` bundle
-- **Location**: `ralph/homebrew-spotifly` releases (NOT the source code repo)
+- **Update feed**: `appcast.xml`, on the `v{VERSION}` and `latest` releases
+- **Location**: `revunix/Swiftify` releases
 
 ## Replacing an Existing Release
 
@@ -110,16 +163,12 @@ If you need to replace an existing release (e.g., to fix signing issues):
 
 ## Verification
 
-The Homebrew formula is automatically updated by the release script. You can verify the release:
+Run an older build and choose **Check for Updates…**. It should find the new version, show
+its release notes from the GitHub release, and install and relaunch into it. The feed itself
+can be read in the browser:
 
-```bash
-brew upgrade ralph/spotifly/spotifly
 ```
-
-Or for new installations:
-
-```bash
-brew install ralph/spotifly/spotifly
+https://github.com/revunix/Swiftify/releases/latest/download/appcast.xml
 ```
 
 ## Troubleshooting
@@ -172,11 +221,13 @@ This ensures users don't see Gatekeeper warnings when opening the app.
 
 ### Dependencies
 
-Nothing needs building before the Archive. The app is Swift throughout. Soloist is not in
-the bundle: the app downloads it from Spotify when the user sets it up.
+The Sparkle package resolves when the project is opened or the Archive is built; nothing else
+needs building. The app is Swift throughout. Soloist is not in the bundle: the app downloads it
+from Spotify when the user sets it up.
 
 ## Notes
 
-- The release script expects the homebrew-spotifly repository at `~/code/spotifly/homebrew-spotifly`
+- The release script updates a Homebrew tap only when it is checked out at
+  `~/code/spotifly/homebrew-spotifly`; the app itself does not depend on Homebrew
 - Exported apps are saved to `~/Desktop/Swiftify-Export` and cleaned up after upload
-- Both the source repo and homebrew-spotifly repo must have clean working directories
+- The source repo must have a clean working directory

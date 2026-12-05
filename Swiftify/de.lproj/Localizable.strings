@@ -235,6 +235,7 @@
 "volume.title" = "Lautstärke";
 
 /* Menu Commands */
+"menu.check_for_updates" = "Nach Updates suchen…";
 "menu.playback" = "Wiedergabe";
 "menu.play_pause" = "Abspielen / Pause";
 "menu.next_track" = "Nächster Track";
@@ -277,6 +278,19 @@
 "playlist.move_to" = "Verschieben nach";
 "playlist.move_to.library" = "Bibliothek";
 "preferences.search" = "Suchen";
+"preferences.updates" = "Updates";
+"preferences.updates.installed" = "Installierte Version";
+"preferences.updates.version" = "Version";
+"preferences.updates.version.detail" = "Der auf diesem Mac installierte Build.";
+"preferences.updates.check" = "Nach Updates suchen";
+"preferences.updates.check.detail" = "Fragt bei den GitHub-Releases nach einer neueren Version.";
+"preferences.updates.check_now" = "Jetzt prüfen";
+"preferences.updates.automatic" = "Automatische Updates";
+"preferences.updates.automatically_check" = "Automatisch nach Updates suchen";
+"preferences.updates.automatically_check.detail" = "Sucht einmal täglich im Hintergrund nach einer neuen Version.";
+"preferences.updates.automatically_download" = "Automatisch laden und installieren";
+"preferences.updates.automatically_download.detail" = "Installiert eine neue Version ohne Nachfrage und startet Swiftify neu.";
+"preferences.updates.footer" = "Updates sind von Swiftify signiert und werden von den GitHub-Releases geladen.";
 "preferences.about" = "Über";
 "preferences.group.playback" = "Wiedergabe";
 "preferences.account" = "Konto";
