@@ -97,6 +97,17 @@ nonisolated struct PathfinderHomeSection: Decodable, Sendable {
         data?.typename == "HomeRecentlyPlayedSectionData" || uri == "spotify:section:0JQ5DAob0KZzPQKc9YbqhR"
     }
 
+    /// Whether it is the DJ's shelf, whose one item is the playlist the DJ plays.
+    ///
+    /// **The DJ has no page.** Its shelf carries a `Playlist`, but the playlist is a context the
+    /// server fills as it plays — Spotify's own clients start it instead of opening it, and the
+    /// desktop app marks its library row `playInsteadOfNavigating` for the same reason. The
+    /// section's `__typename` is the only thing that says so; the card's data is a playlist like
+    /// any other.
+    var isYourDJ: Bool {
+        data?.typename == "HomeYourDJSectionData"
+    }
+
     struct SectionItems: Decodable, Sendable {
         let items: [PathfinderHomeSectionItem]?
     }

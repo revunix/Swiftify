@@ -11,7 +11,7 @@ import Foundation
 // MARK: - Image Types
 
 /// A single image variant with its URL and pixel dimensions.
-struct ImageVariant: Hashable, Encodable {
+struct ImageVariant: Hashable, Codable {
     let url: URL
     let size: Int // width in pixels (images are square)
 }
@@ -19,7 +19,7 @@ struct ImageVariant: Hashable, Encodable {
 /// A collection of image variants at different resolutions.
 /// Stores all sizes returned by the Spotify API and provides
 /// resolution-aware selection based on display size and scale.
-struct ImageSet: Hashable, Encodable {
+struct ImageSet: Hashable, Codable {
     /// Sorted descending by size (largest first), matching Spotify's default order.
     let variants: [ImageVariant]
 
@@ -64,7 +64,7 @@ struct ImageSet: Hashable, Encodable {
 
 /// Unified track entity - single source of truth for all track data.
 /// Built from the pathfinder and spclient responses in `PartnerAPI/`.
-struct Track: Identifiable, Hashable, Encodable {
+struct Track: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let uri: String
@@ -105,7 +105,7 @@ struct Track: Identifiable, Hashable, Encodable {
 /// Whether a track plays for the account. Spotify withholds some everywhere, and some only in
 /// the account's country (`COUNTRY_RESTRICTED`); its clients grey those rows out. An album's
 /// unplayable tracks come without a reason.
-enum Playability: Hashable, Encodable {
+enum Playability: Hashable, Codable {
     case playable
     case unplayable(reason: String?)
 
@@ -203,7 +203,7 @@ struct Artist: Identifiable, Hashable, Encodable {
 // MARK: - Playlist
 
 /// Unified playlist entity.
-struct Playlist: Identifiable, Hashable, Encodable {
+struct Playlist: Identifiable, Hashable, Codable {
     let id: String
     var name: String // Mutable - can be edited
     var description: String?
@@ -310,7 +310,7 @@ enum PlaylistLibraryRow: Hashable, Identifiable {
 /// It also fixes a defect the Web API path had: removing by track uri deletes **every** copy of
 /// that track in the playlist, so a playlist holding the same song twice lost both when the user
 /// removed one. A uid names one occurrence.
-struct PlaylistItem: Identifiable, Hashable, Encodable {
+struct PlaylistItem: Identifiable, Hashable, Codable {
     /// Stable per occurrence, assigned by Spotify.
     let uid: String
     let trackId: String
@@ -348,6 +348,8 @@ struct HomeSection: Identifiable, Hashable, Encodable {
     let items: [HomeItem]
     /// Whether it holds the contexts last played, which the start page shows as "Zuletzt gehört".
     var isRecentlyPlayed = false
+    /// Whether it is the DJ's shelf, whose card starts playback rather than opening a page.
+    var isYourDJ = false
 }
 
 /// The listener's top tracks and artists over one time range, as ids into the store.

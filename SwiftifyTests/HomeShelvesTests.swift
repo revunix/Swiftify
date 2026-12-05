@@ -77,4 +77,25 @@ struct HomeShelfRowsTests {
         #expect(rows.map(\.title) == ["Recently played", "Made for you"])
         #expect(rows.allSatisfy { !$0.items.isEmpty })
     }
+
+    /// The DJ's card plays instead of opening a page, so its shelf must reach the view as a shelf
+    /// of its own: kept even untitled, and never merged into a shelf that happens to share its
+    /// name, where the flag would be lost and the card would navigate again.
+    @Test func `the DJ's shelf keeps its own row and its flag`() {
+        let dj = HomeSection(
+            id: "spotify:section:dj",
+            title: nil,
+            items: [.playlist("37i9dQZF1EYkqdzj48dyYq")],
+            isYourDJ: true,
+        )
+
+        let rows = HomeShelfRows.rows(from: [
+            section("DJ", [.playlist("editorial")]),
+            dj,
+        ])
+
+        #expect(rows.map(\.title) == ["DJ", ""])
+        #expect(rows.map(\.isYourDJ) == [false, true])
+        #expect(rows.last?.items == [.playlist("37i9dQZF1EYkqdzj48dyYq")])
+    }
 }

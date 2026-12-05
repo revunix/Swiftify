@@ -78,8 +78,10 @@ struct SearchResultsView: View {
                             index: index,
                             currentlyPlayingURI: playbackViewModel.currentTrackUri,
                             currentSection: .searchResults,
+                            // The song itself, not its radio: a click on a search result names
+                            // that result, and a station built from it is a different thing.
                             onDoubleTap: {
-                                await playbackViewModel.playRadio(trackUri: track.uri)
+                                await playbackViewModel.play(uri: track.uri)
                             },
                         )
                         .padding(.horizontal, 12)
@@ -128,38 +130,46 @@ struct SearchResultsView: View {
     }
 
 
-    /// "All" and each kind as a chip, with what Spotify says the kind holds.
+    /// "All" and each kind as a glass chip, with what Spotify says the kind holds. The same glass
+    /// as the start page's range picker: one container, so the chips sample the same glass.
     private var scopeChips: some View {
-        HStack(spacing: 8) {
-            scopeChip(nil, Text("search.scope.all"), count: searchResults.totals.values.reduce(0, +))
-            ForEach(SearchKind.allCases, id: \.self) { kind in
-                scopeChip(kind, Text(kind.title), count: searchResults.totals[kind] ?? 0)
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                scopeChip(nil, Text("search.scope.all"), count: searchResults.totals.values.reduce(0, +))
+                ForEach(SearchKind.allCases, id: \.self) { kind in
+                    scopeChip(kind, Text(kind.title), count: searchResults.totals[kind] ?? 0)
+                }
             }
         }
         .padding(.horizontal, 28)
         .padding(.top, 4)
+        // Never focused: a focused control takes the space bar, which plays and pauses.
+        .focusable(false)
     }
 
+    @ViewBuilder
     private func scopeChip(_ kind: SearchKind?, _ title: Text, count: Int) -> some View {
-        let isSelected = scope == kind
-
-        return Button {
+        let chip = Button {
             navigationCoordinator.showSearchScope(kind)
         } label: {
             HStack(spacing: 6) {
                 title
                 if count > 0 {
                     Text(verbatim: "\(count)")
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.75) : Color.secondary)
+                        .foregroundStyle(.secondary)
                 }
             }
             .font(.callout)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .background(isSelected ? Color.accentColor : Color.primary.opacity(0.08), in: .capsule)
+            .padding(.horizontal, 10)
         }
-        .buttonStyle(.plain)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+
+        if scope == kind {
+            chip.buttonStyle(.glassProminent)
+        } else {
+            chip.buttonStyle(.glass)
+        }
     }
 
     @ViewBuilder
@@ -293,7 +303,7 @@ struct SearchResultsView: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
-            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 12))
+            .glassCard(cornerRadius: 12)
             .contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -304,9 +314,7 @@ struct SearchResultsView: View {
     @ViewBuilder
     private func cards<Entity: Identifiable>(_ entities: [Entity], card: @escaping (Entity) -> some View) -> some View {
         if scope == nil {
-            CardRow {
-                ForEach(entities) { card($0) }
-            }
+            CardRow(items: entities) { card($0) }
         } else {
             CardGrid {
                 ForEach(entities) { card($0) }

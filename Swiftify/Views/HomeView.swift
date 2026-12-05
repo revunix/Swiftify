@@ -44,10 +44,8 @@ struct HomeView: View {
 
                 ForEach(shelves) { section in
                     SectionHeader(sectionTitle(for: section))
-                    CardRow {
-                        ForEach(section.items) { item in
-                            card(for: item)
-                        }
+                    CardRow(items: section.items) { item in
+                        card(for: item, in: section)
                     }
                 }
 
@@ -73,10 +71,8 @@ struct HomeView: View {
 
                 if !topArtists.isEmpty {
                     SectionHeader(Text("home.top_artists"))
-                    CardRow {
-                        ForEach(topArtists) { artist in
-                            ArtistCard(artist: artist, size: Self.cardSize)
-                        }
+                    CardRow(items: topArtists) { artist in
+                        ArtistCard(artist: artist, size: Self.cardSize)
                     }
                 }
 
@@ -87,10 +83,8 @@ struct HomeView: View {
                         }
                         .buttonStyle(.link)
                     }
-                    CardRow {
-                        ForEach(playlists) { playlist in
-                            PlaylistCard(playlist: playlist, subtitle: subtitle(for: playlist), size: Self.cardSize)
-                        }
+                    CardRow(items: playlists) { playlist in
+                        PlaylistCard(playlist: playlist, subtitle: subtitle(for: playlist), size: Self.cardSize)
                     }
                 }
 
@@ -132,9 +126,11 @@ struct HomeView: View {
     }
 
     /// The banner's subject: the first cover on the page, which is the context Spotify would have
-    /// played next. An artist has no page the banner can open, so it is passed over.
+    /// played next. An artist has no page the banner can open, so it is passed over, and so is the
+    /// DJ's shelf: its card starts playback rather than opening a page, and a banner that plays is
+    /// not what the band is for.
     private var featuredItem: HomeItem? {
-        shelves.lazy.flatMap(\.items).first { item in
+        shelves.lazy.filter { !$0.isYourDJ }.flatMap(\.items).first { item in
             switch item {
             case .album, .playlist: true
             case .artist: false
@@ -155,9 +151,9 @@ struct HomeView: View {
     // MARK: - Cards
 
     /// An id with no entity draws nothing: the shelf is stored as ids, and a card cannot be drawn
-    /// from one alone.
+    /// from one alone. A playlist on the DJ's shelf is the one card that plays instead of opening.
     @ViewBuilder
-    private func card(for item: HomeItem) -> some View {
+    private func card(for item: HomeItem, in section: HomeSection) -> some View {
         switch item {
         case let .album(id):
             if let album = store.albums[id] {
@@ -165,7 +161,11 @@ struct HomeView: View {
             }
         case let .playlist(id):
             if let playlist = store.playlists[id] {
-                PlaylistCard(playlist: playlist, subtitle: subtitle(for: playlist), size: Self.cardSize)
+                if section.isYourDJ {
+                    YourDJCard(playlist: playlist, size: Self.cardSize)
+                } else {
+                    PlaylistCard(playlist: playlist, subtitle: subtitle(for: playlist), size: Self.cardSize)
+                }
             }
         case let .artist(id):
             if let artist = store.artists[id] {
@@ -282,6 +282,63 @@ struct HomeView: View {
     }
 }
 
+// MARK: - The DJ
+
+/// The page's one card that starts a context instead of opening a page.
+///
+/// **The DJ is not a page, and has no track list to show.** Its context is a playlist the server
+/// fills as it plays — narration segments included — which is why Spotify's clients start it where
+/// a card otherwise navigates: the desktop app marks the DJ's library row `playInsteadOfNavigating`
+/// for the same reason. What runs is the ordinary play command, to the device the player bar names,
+/// which is Soloist unless a speaker was picked: Spotify's own engine is what resolves the DJ's
+/// session and speaks its narration.
+private struct YourDJCard: View {
+    let playlist: Playlist
+    var size = Artwork.cardSize
+
+    @Environment(PlaybackViewModel.self) private var playbackViewModel
+
+    var body: some View {
+        Button {
+            Task { await playbackViewModel.play(uri: playlist.uri) }
+        } label: {
+            VStack(spacing: 8) {
+                Artwork.card(playlist.images, size: size, symbol: "dot.radiowaves.left.and.right")
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(9)
+                            .background(.regularMaterial, in: .circle)
+                            .padding(8)
+                    }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(width: size, alignment: .leading)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// What the shelf says under the name. Spotify sends "DJ" as both for the DJ, and a line
+    /// repeating the name is not worth drawing.
+    private var subtitle: String? {
+        guard let description = playlist.description, !description.isEmpty, description != playlist.name else {
+            return nil
+        }
+        return description
+    }
+}
+
 // MARK: - The page's rows
 
 /// Spotify's shelves as the page draws them: one row per heading category.
@@ -296,7 +353,9 @@ enum HomeShelfRows {
     /// The rows to draw, in the order the page first showed them, with the contexts last played
     /// first when the response has them.
     static func rows(from sections: [HomeSection]) -> [HomeSection] {
-        let rows = merged(sections.filter { !($0.title ?? "").isEmpty })
+        // The DJ's shelf is kept even without a heading: it is the only way to start the DJ, and
+        // its card is named for it either way.
+        let rows = merged(sections.filter { $0.isYourDJ || !($0.title ?? "").isEmpty })
         guard let index = rows.firstIndex(where: \.isRecentlyPlayed) else { return rows }
 
         var ordered = rows
@@ -310,15 +369,24 @@ enum HomeShelfRows {
             var title: String
             var items: [HomeItem]
             let isRecentlyPlayed: Bool
+            let isYourDJ: Bool
         }
 
         var rows: [Row] = []
         for section in sections {
             let title = section.title ?? ""
-            let key = category(of: title)
+            // Its own key, so a shelf Spotify happens to title "DJ" cannot merge with it: what
+            // differs between the two cards is the action, not only the heading.
+            let key = section.isYourDJ ? "your:dj" : category(of: title)
 
             guard let index = rows.firstIndex(where: { $0.key == key }) else {
-                rows.append(Row(key: key, title: title, items: section.items, isRecentlyPlayed: section.isRecentlyPlayed))
+                rows.append(Row(
+                    key: key,
+                    title: title,
+                    items: section.items,
+                    isRecentlyPlayed: section.isRecentlyPlayed,
+                    isYourDJ: section.isYourDJ,
+                ))
                 continue
             }
 
@@ -335,7 +403,13 @@ enum HomeShelfRows {
         return rows.map {
             // Keyed by the category rather than by a Spotify section: a row can be several of them,
             // and the key is what survives a refresh of the page.
-            HomeSection(id: "shelf:\($0.key)", title: $0.title, items: $0.items, isRecentlyPlayed: $0.isRecentlyPlayed)
+            HomeSection(
+                id: "shelf:\($0.key)",
+                title: $0.title,
+                items: $0.items,
+                isRecentlyPlayed: $0.isRecentlyPlayed,
+                isYourDJ: $0.isYourDJ,
+            )
         }
     }
 
@@ -411,6 +485,10 @@ private struct HomeFeaturedBanner: View {
                 .frame(maxWidth: .infinity, minHeight: Self.height)
                 .background(background)
                 .clipShape(.rect(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+                }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)

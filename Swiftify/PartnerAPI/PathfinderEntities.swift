@@ -382,7 +382,13 @@ struct HomePage {
 
             guard !items.isEmpty else { continue }
 
-            sections.append(HomeSection(id: uri, title: section.title, items: items, isRecentlyPlayed: section.isRecentlyPlayed))
+            sections.append(HomeSection(
+                id: uri,
+                title: section.title,
+                items: items,
+                isRecentlyPlayed: section.isRecentlyPlayed,
+                isYourDJ: section.isYourDJ,
+            ))
         }
     }
 

@@ -40,14 +40,16 @@ final class SearchService {
     /// Takes no access token: the partner API authorizes itself from the keymaster grant, which
     /// is the point of the migration. The Web API token this used to need was minted with the
     /// user's dashboard client id, and `api-partner` rejects it.
-    func search(query: String) async {
+    func search(query: String, remember: Bool = true) async {
         guard !query.isEmpty, !store.searchIsLoading else { return }
 
         store.searchIsLoading = true
 
         do {
             try await store.setSearchResults(partnerSearch(query: query), for: query)
-            remember(query)
+            if remember {
+                self.remember(query)
+            }
         } catch {
             store.setSearchFailure(error, for: query)
         }
