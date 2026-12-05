@@ -111,6 +111,15 @@ else
     fi
 fi
 
+# Sparkle rejects an app that is only linker-signed: the bundle has no sealed resources, so its
+# code signature is invalid. Without a Developer ID certificate, an ad-hoc signature over the
+# whole bundle is enough for Sparkle's EdDSA check and for a test build to update itself.
+if ! codesign --verify --deep --strict "$APP_PATH" 2>/dev/null; then
+    echo -e "${YELLOW}Ad-hoc signing the exported app (no Developer ID signature found)...${NC}"
+    codesign --force --deep --sign - "$APP_PATH"
+    codesign --verify --deep --strict "$APP_PATH"
+fi
+
 # Create zip archive
 ZIP_NAME="Swiftify-${VERSION}.zip"
 echo -e "\n${YELLOW}Creating archive: ${ZIP_NAME}${NC}"
@@ -142,6 +151,15 @@ if [ -f "$CHANGELOG_FILE" ]; then
     CHANGELOG_ENTRY=$(awk "/^## \[${VERSION}\]/{flag=1; next} /^## \[/{flag=0} flag" "$CHANGELOG_FILE")
 fi
 
+# Sparkle shows this markdown in its update window. It is embedded in the appcast, so the
+# window never opens a web page for it.
+NOTES_FILE="${PWD}/Swiftify-${VERSION}.md"
+if [ -n "$CHANGELOG_ENTRY" ]; then
+    printf '%s\n' "$CHANGELOG_ENTRY" > "$NOTES_FILE"
+else
+    printf 'Swiftify %s\n' "$VERSION" > "$NOTES_FILE"
+fi
+
 # The update feed Sparkle reads. Take the last release's copy first, so this machine does not
 # have to keep every archive: the new item is added to the feed's existing items.
 echo -e "\n${YELLOW}Preparing update feed (appcast.xml)...${NC}"
@@ -153,6 +171,7 @@ APPCAST_ARGS=(
     --build "${BUILD_NUMBER}"
     --repo "${APP_REPO}"
     --appcast "${PWD}/appcast.xml"
+    --notes "${NOTES_FILE}"
 )
 if [ "$REPLACE_EXISTING" = true ]; then
     APPCAST_ARGS+=(--replace)
@@ -241,7 +260,7 @@ else
 fi
 
 # Clean up
-rm -f "${ZIP_NAME}" "Swiftify-latest.zip"
+rm -f "${ZIP_NAME}" "Swiftify-latest.zip" "$NOTES_FILE"
 
 echo -e "\n${GREEN}✓ Release complete!${NC}"
 echo -e "\nUsers can now install with:"

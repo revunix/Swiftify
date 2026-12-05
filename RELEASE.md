@@ -120,6 +120,14 @@ Back the private key up somewhere safe, outside this repository:
 Losing it means existing users cannot be updated without rotating the key. Never commit the
 exported private key.
 
+#### Ad-hoc test builds
+
+Without a Developer ID certificate, `release.sh` signs the exported app ad-hoc
+(`codesign --force --deep --sign -`). Sparkle accepts that as long as the archive has a valid
+EdDSA signature and the new app's own bundle signature has sealed resources; a linker-only
+signature is rejected as "improperly signed". Ad-hoc builds are not notarized, so macOS may
+still warn about them when they are downloaded by hand. Use them only to test the update flow.
+
 #### Testing an update
 
 Build and run an older release, quit it, and run it again (Sparkle waits until the second

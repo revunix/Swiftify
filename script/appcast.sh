@@ -3,11 +3,14 @@
 # Adds one signed item to appcast.xml, the feed Sparkle reads.
 #
 # USAGE:
-#   ./script/appcast.sh --zip Swiftify-2.1.0.zip --version 2.1.0 --build 12
+#   ./script/appcast.sh --zip Swiftify-2.1.0.zip --version 2.1.0 --build 12 \
+#       --notes RELEASE_NOTES.md
 #
-# The zip must be the notarized app archive from the release. Its EdDSA signature and length
-# go into the item's enclosure, and the item points at the asset on the GitHub release.
-# Existing items stay in the feed, and an item for the same version or build is replaced.
+# The zip must be the app archive from the release. Its EdDSA signature and length go into the
+# item's enclosure, and the item points at the asset on the GitHub release. The notes, when
+# given, are markdown and are embedded in the item, so Sparkle shows them in its update window
+# rather than opening a web page. Existing items stay in the feed, and an item for the same
+# version or build is replaced.
 #
 # REQUIRES:
 #   - Sparkle's sign_update tool, which comes in the Sparkle release archive:
@@ -25,10 +28,11 @@ MIN_MACOS="27.0"
 ZIP=""
 VERSION=""
 BUILD=""
+NOTES=""
 REPLACE=false
 
 usage() {
-    sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -39,6 +43,7 @@ while [[ $# -gt 0 ]]; do
         --repo) REPO="$2"; shift 2 ;;
         --appcast) APPCAST="$2"; shift 2 ;;
         --min-macos) MIN_MACOS="$2"; shift 2 ;;
+        --notes) NOTES="$2"; shift 2 ;;
         --replace) REPLACE=true; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
@@ -52,6 +57,10 @@ fi
 if [[ -z "$VERSION" || -z "$BUILD" ]]; then
     echo "Error: --version and --build are required." >&2
     exit 2
+fi
+if [[ -n "$NOTES" && ! -f "$NOTES" ]]; then
+    echo "Error: release notes not found at $NOTES" >&2
+    exit 1
 fi
 
 # Sparkle's tools, first from the copy this machine keeps, then from Xcode's package artifacts.
@@ -94,14 +103,14 @@ SIGNATURE=$("$SIGN_UPDATE" -p "$ZIP")
 LENGTH=$(stat -f%z "$ZIP")
 URL="https://github.com/${REPO}/releases/download/v${VERSION}/$(basename "$ZIP")"
 
-python3 - "$APPCAST" "$VERSION" "$BUILD" "$URL" "$LENGTH" "$SIGNATURE" "$MIN_MACOS" "$REPO" <<'PY'
+python3 - "$APPCAST" "$VERSION" "$BUILD" "$URL" "$LENGTH" "$SIGNATURE" "$MIN_MACOS" "$REPO" "$NOTES" <<'PY'
 import datetime
 import email.utils
 import os
 import sys
 import xml.etree.ElementTree as ET
 
-appcast, version, build, url, length, signature, min_macos, repo = sys.argv[1:]
+appcast, version, build, url, length, signature, min_macos, repo, notes = sys.argv[1:]
 
 SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ET.register_namespace("sparkle", SPARKLE)
@@ -133,15 +142,22 @@ for item in list(channel.findall("item")):
 
 item = ET.Element("item")
 ET.SubElement(item, "title").text = f"Version {version}"
-ET.SubElement(item, "link").text = f"https://github.com/{repo}/releases/tag/v{version}"
+ET.SubElement(item, "link").text = f"https://github.com/{repo}"
 ET.SubElement(item, f"{{{SPARKLE}}}version").text = build
 ET.SubElement(item, f"{{{SPARKLE}}}shortVersionString").text = version
 ET.SubElement(item, "pubDate").text = email.utils.format_datetime(
     datetime.datetime.now(datetime.timezone.utc)
 )
-ET.SubElement(item, f"{{{SPARKLE}}}releaseNotesLink").text = (
-    f"https://github.com/{repo}/releases/tag/v{version}"
-)
+
+# Markdown from the changelog, embedded rather than linked: Sparkle renders it in the update
+# window itself, with no web page and no navigation.
+if notes:
+    with open(notes, encoding="utf-8") as handle:
+        body = handle.read().strip()
+    ET.SubElement(
+        item, "description", {f"{{{SPARKLE}}}format": "markdown"}
+    ).text = body
+
 ET.SubElement(item, f"{{{SPARKLE}}}minimumSystemVersion").text = min_macos
 ET.SubElement(
     item,
