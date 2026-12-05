@@ -164,7 +164,8 @@ final class SoloistEngine {
         let process = Process()
         process.executableURL = executable
         // The key can only be passed as an argument (soloist#12): `ps` shows it to local users.
-        // No volume: Soloist starts at its own default, 40, and keeps its own after that.
+        // It starts at the volume the bar last set, since Soloist keeps no volume of its own and
+        // its `--initial-volume` default is 40.
         process.arguments = [
             "-n", Self.deviceName,
             "-k", key,
@@ -172,7 +173,7 @@ final class SoloistEngine {
             "-C", Self.root.appending(path: "cache").path,
             "-z", "512",
             "-w", "127.0.0.1:0",
-        ]
+        ] + Self.initialVolumeArgument(PlayerVolume.lastPercent)
         process.standardInput = FileHandle.nullDevice
         let output = Pipe()
         process.standardOutput = output
@@ -197,6 +198,14 @@ final class SoloistEngine {
         try process.run()
         self.process = process
         debugLog("Soloist", "Started pid \(process.processIdentifier)")
+    }
+
+    /// `--initial-volume` for the volume the bar last set, or nothing before one was ever set so a
+    /// fresh install keeps Soloist's own default. The argument is 0–100, which is the range the
+    /// slider's percentage already has.
+    nonisolated static func initialVolumeArgument(_ percent: Int?) -> [String] {
+        guard let percent else { return [] }
+        return ["-i", String(min(100, max(0, percent)))]
     }
 
     /// Restarts a child that ended on its own; one `stop()` ended is no longer `process`. Exit
@@ -314,6 +323,68 @@ final class SoloistEngine {
                 audioQuality = previous
             }
             audioQualityError = String(localized: "soloist.quality.failed")
+        }
+    }
+
+    // MARK: - Sound
+
+    /// Normalization and the equalizer Spotify keeps for Soloist, where they have been read.
+    private(set) var deviceSound: DeviceSound?
+
+    /// Reads normalization and the equalizer Spotify has stored for Soloist.
+    func loadDeviceSound() async {
+        guard let deviceId else { return }
+        let before = deviceSound
+        do {
+            let stored = try await SpclientAPI().deviceSound(deviceId: deviceId)
+            if deviceSound == before {
+                deviceSound = stored
+            }
+        } catch {
+            debugLog("Soloist", "Reading normalization and the equalizer failed: \(error)")
+        }
+    }
+
+    /// Turns normalization on or off, showing the change at once and taking it back if Spotify
+    /// does not.
+    func setNormalize(_ isOn: Bool) async {
+        guard let deviceId else { return }
+        let previous = deviceSound
+        deviceSound?.normalize = isOn
+        do {
+            try await SpclientAPI().setNormalize(isOn, deviceId: deviceId)
+        } catch {
+            debugLog("Soloist", "Setting normalization failed: \(error)")
+            deviceSound = previous
+        }
+    }
+
+    func setEqualizerEnabled(_ isOn: Bool) async {
+        guard let deviceId else { return }
+        let previous = deviceSound
+        deviceSound?.equalizerEnabled = isOn
+        do {
+            try await SpclientAPI().setEqualizerEnabled(isOn, deviceId: deviceId)
+        } catch {
+            debugLog("Soloist", "Setting the equalizer failed: \(error)")
+            deviceSound = previous
+        }
+    }
+
+    /// Sets one band's gain; `band` is 0 to 5, low shelf first.
+    func setEqualizerGain(_ gain: Float, band: Int) async {
+        guard let deviceId, var sound = deviceSound, sound.equalizerGains.indices.contains(band) else { return }
+        let previous = sound.equalizerGains[band]
+        sound.equalizerGains[band] = gain
+        deviceSound = sound
+        do {
+            try await SpclientAPI().setEqualizerGain(gain, band: band, deviceId: deviceId)
+        } catch {
+            debugLog("Soloist", "Setting an equalizer band failed: \(error)")
+            if var current = deviceSound {
+                current.equalizerGains[band] = previous
+                deviceSound = current
+            }
         }
     }
 

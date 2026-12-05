@@ -225,6 +225,13 @@ public nonisolated struct ProvidedTrack: Sendable {
         metadata["hidden"] == "true"
     }
 
+    /// Whether the row is one of the DJ's spoken segments rather than a song. Spotify marks them
+    /// in the row's own metadata — `lexicon_set_type: your_dj`, the same mark the DJ's queue panel
+    /// reads — and their audio is the DJ talking, so the bar says so where a song's artist goes.
+    public var isDJNarration: Bool {
+        metadata["lexicon_set_type"] == "your_dj"
+    }
+
     /// The row a device lists between two rounds of a context: after it, under repeat, the
     /// context comes again as its next iteration.
     static let delimiterUri = "spotify:delimiter"

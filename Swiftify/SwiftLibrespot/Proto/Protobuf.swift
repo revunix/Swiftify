@@ -37,6 +37,15 @@ nonisolated struct ProtobufWriter {
         varint(field: field, value ? 1 : 0)
     }
 
+    /// A `float`, which protobuf sends as four little-endian bytes.
+    mutating func float(field: Int, _ value: Float) {
+        appendTag(field: field, wire: 5)
+        let bits = value.bitPattern
+        for shift in stride(from: 0, to: 32, by: 8) {
+            data.append(UInt8((bits >> UInt32(shift)) & 0xFF))
+        }
+    }
+
     mutating func string(field: Int, _ value: String) {
         bytes(field: field, Data(value.utf8))
     }

@@ -503,10 +503,14 @@ struct NotFoundMemoryTests {
     /// Only a `NotFound` is remembered: any other failure may pass, so the next visit asks.
     @Test func `a failure that may pass is asked for again`() async {
         let requests = Tally()
-        let service = PlaylistService(store: AppStore(), partnerAPI: partnerAPI { _ in
-            requests.increment()
-            return (Data(#"{"data":{"playlistV2":{"__typename":"GenericError","message":"503"}}}"#.utf8), httpResponse(200))
-        })
+        let service = PlaylistService(
+            store: AppStore(),
+            partnerAPI: partnerAPI { _ in
+                requests.increment()
+                return (Data(#"{"data":{"playlistV2":{"__typename":"GenericError","message":"503"}}}"#.utf8), httpResponse(200))
+            },
+            cache: PlaylistCache(fileURL: nil),
+        )
 
         for _ in 0 ..< 2 {
             await #expect(throws: PartnerAPIError.entityFailed(.playlist)) {

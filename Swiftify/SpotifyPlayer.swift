@@ -22,6 +22,9 @@ nonisolated struct QueueItem: Equatable {
     /// The row's uid, as the cluster names it, which a jump to it names. A row with none goes
     /// by its position and its track.
     var uid: String?
+    /// Whether the row is the DJ talking rather than a song: the cluster marks narration rows
+    /// with the context's `lexicon_set_type`.
+    var isDJNarration = false
 }
 
 /// The queue around the current track, and the context it plays from.

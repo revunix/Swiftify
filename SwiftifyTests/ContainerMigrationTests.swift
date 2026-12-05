@@ -31,8 +31,10 @@ struct ContainerMigrationTests {
         try PropertyListSerialization.data(fromPropertyList: settings, format: .binary, options: 0).write(to: plist)
     }
 
+    /// The sandboxed app was called Spotifly, so that is the folder its login was left in —
+    /// the migration looks there, not under the app's current name.
     private var credentialsFile: URL {
-        container.appending(path: "Library/Application Support/Swiftify/credentials.json")
+        container.appending(path: "Library/Application Support/Spotifly/credentials.json")
     }
 
     private func writeCredentials(_ data: Data) throws {

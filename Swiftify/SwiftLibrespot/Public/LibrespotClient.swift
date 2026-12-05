@@ -381,7 +381,9 @@ public actor LibrespotClient {
     /// not the context stay: librespot lists its autoplay rows there, shown, where a phone lists
     /// them straight after the context's last row (measured 2026-10-02).
     nonisolated static func mirroredQueue(of remote: PlayerState) -> QueueState {
-        let item: (ProvidedTrack) -> QueueItem = { QueueItem(uri: $0.uri, provider: $0.provider, uid: rowUid($0)) }
+        let item: (ProvidedTrack) -> QueueItem = {
+            QueueItem(uri: $0.uri, provider: $0.provider, uid: rowUid($0), isDJNarration: $0.isDJNarration)
+        }
         let round = thisRound(of: remote.nextTracks)
         let beyond = remote.nextTracks.dropFirst(round.count).filter { $0.provider != "context" && $0.uri != ProvidedTrack.delimiterUri }
         let ahead = round + beyond

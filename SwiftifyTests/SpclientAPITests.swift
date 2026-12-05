@@ -185,7 +185,87 @@ struct SpclientAPITests {
         #expect(once.query == "market=from_token")
     }
 
-    // MARK: - Batches
+    // MARK: - Lyrics
+
+    private let syncedLyricsJSON = Data("""
+    {"lyrics":{"syncType":"LINE_SYNCED","lines":[{"startTimeMs":"1000","words":"Hello"},{"startTimeMs":"2000","words":"World"}]}}
+    """.utf8)
+
+    private let unsyncedLyricsJSON = Data("""
+    {"lyrics":{"syncType":"UNSYNCED","lines":[{"words":"just words"}]}}
+    """.utf8)
+
+    private let emptyLyricsJSON = Data("{}".utf8)
+
+    @Test func `color-lyrics is fetched with preflight and GET`() async throws {
+        let recorder = RequestRecorder(body: syncedLyricsJSON)
+        _ = try await api(recorder).colorLyrics(trackId: "4PTG3Z6ehGkBFwjybzWkR8")
+
+        #expect(recorder.methods == ["OPTIONS", "GET"])
+    }
+
+    @Test func `color-lyrics carries both credentials and the market`() async throws {
+        let recorder = RequestRecorder(body: syncedLyricsJSON)
+        _ = try await api(recorder).colorLyrics(trackId: "4PTG3Z6ehGkBFwjybzWkR8")
+
+        let get = try #require(recorder.requests.last)
+        #expect(get.value(forHTTPHeaderField: "Authorization") == "Bearer at")
+        #expect(get.value(forHTTPHeaderField: "Client-Token") == "ct")
+        #expect(get.value(forHTTPHeaderField: "App-Platform") == "OSX_ARM64")
+        // Resolves the catalogue against the account rather than the caller's IP.
+        #expect(get.url?.query?.contains("market=from_token") == true)
+        #expect(get.url?.path.contains("color-lyrics/v2/track/4PTG3Z6ehGkBFwjybzWkR8") == true)
+    }
+
+    @Test func `color-lyrics decodes synced lines`() async throws {
+        let recorder = RequestRecorder(body: syncedLyricsJSON)
+        let lyrics = try await api(recorder).colorLyrics(trackId: "4PTG3Z6ehGkBFwjybzWkR8")
+
+        #expect(lyrics.lyrics?.syncType == "LINE_SYNCED")
+        #expect(lyrics.lyrics?.lines?.count == 2)
+        #expect(lyrics.lyrics?.lines?[0].startTimeMs == "1000")
+        #expect(lyrics.lyrics?.lines?[0].words == "Hello")
+        #expect(lyrics.lyrics?.lines?[1].startTimeMs == "2000")
+        #expect(lyrics.lyrics?.lines?[1].words == "World")
+    }
+
+    @Test func `unsynced lyrics keep their sync type`() async throws {
+        let recorder = RequestRecorder(body: unsyncedLyricsJSON)
+        let lyrics = try await api(recorder).colorLyrics(trackId: "4PTG3Z6ehGkBFwjybzWkR8")
+
+        #expect(lyrics.lyrics?.syncType == "UNSYNCED")
+        #expect(lyrics.lyrics?.lines?.count == 1)
+        #expect(lyrics.lyrics?.lines?[0].startTimeMs == nil)
+        #expect(lyrics.lyrics?.lines?[0].words == "just words")
+    }
+
+    @Test func `a track with no lyrics answers an empty payload`() async throws {
+        let recorder = RequestRecorder(body: emptyLyricsJSON)
+        let lyrics = try await api(recorder).colorLyrics(trackId: "4PTG3Z6ehGkBFwjybzWkR8")
+
+        #expect(lyrics.lyrics == nil)
+    }
+
+    @Test func `color-lyrics with no lines decodes an empty line list`() async throws {
+        let noLinesJSON = Data("""
+        {"lyrics":{"syncType":"LINE_SYNCED","lines":[]}}
+        """.utf8)
+        let recorder = RequestRecorder(body: noLinesJSON)
+        let lyrics = try await api(recorder).colorLyrics(trackId: "4PTG3Z6ehGkBFwjybzWkR8")
+
+        #expect(lyrics.lyrics?.lines?.isEmpty == true)
+    }
+
+    @Test func `color-lyrics a bad track id still reaches the endpoint`() async throws {
+        // colorLyrics takes a base62 id directly, not a gid, so any string reaches the endpoint.
+        let recorder = RequestRecorder(body: syncedLyricsJSON)
+        _ = try await api(recorder).colorLyrics(trackId: "!!!")
+
+        #expect(recorder.gets.count == 1)
+        #expect(recorder.requests.last?.url?.path.contains("color-lyrics/v2/track/!!!") == true)
+    }
+
+// MARK: - Batches
 
     /// `metadata/4` addresses one track per request, so a batch is many requests — and the
     /// result has to come back keyed by the id each one was asked for.

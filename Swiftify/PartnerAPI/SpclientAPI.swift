@@ -159,6 +159,26 @@ nonisolated struct SpclientTrack: Decodable, Sendable {
     }
 }
 
+/// `color-lyrics/v2/track/<id>`: the lyrics Spotify draws in its own player.
+///
+/// `syncType` is `LINE_SYNCED` where each line carries a `startTimeMs`, and `UNSYNCED` where the
+/// words arrive untimed — the drawer draws the first and has nothing to do with the second.
+/// Both timestamps are strings of milliseconds, and `endTimeMs` is `"0"` in every answer seen, so
+/// a line's length is the distance to the next one.
+nonisolated struct SpclientLyrics: Decodable, Sendable {
+    struct Line: Decodable, Sendable {
+        let startTimeMs: String?
+        let words: String?
+    }
+
+    struct Payload: Decodable, Sendable {
+        let syncType: String?
+        let lines: [Line]?
+    }
+
+    let lyrics: Payload?
+}
+
 /// Reads metadata and contexts from `spclient.wg.spotify.com`, and writes playlists and Connect
 /// commands there; a playlist's cover image goes up to `image-upload.spotify.com`.
 ///
@@ -183,7 +203,18 @@ nonisolated struct SpclientAPI: Sendable {
         }
 
         let url = Self.baseURL.appending(path: "metadata/4/track/\(gid)")
+        debugLog("SpclientAPI", "[GET] \(url.absoluteString)")
         return try await decode(SpclientTrack.self, from: get(url))
+    }
+
+    /// The track's lyrics, as the web player's cards ask for them.
+    ///
+    /// A track Spotify has no lyrics for answers `404`, which is a "no" rather than a fault; the
+    /// caller reads it as one and falls through to the open sources.
+    func colorLyrics(trackId: String) async throws -> SpclientLyrics {
+        let url = Self.baseURL.appending(path: "color-lyrics/v2/track/\(trackId)")
+        debugLog("SpclientAPI", "[GET] \(url.absoluteString)")
+        return try await decode(SpclientLyrics.self, from: get(url))
     }
 
     /// How many metadata requests are allowed to be in the air at once.
@@ -302,6 +333,53 @@ nonisolated struct SpclientAPI: Sendable {
             reading: true,
         )
         return PlaybackSettings.quality(in: response)
+    }
+
+    /// Volume normalization and the equalizer Spotify has stored for a Connect device.
+    func deviceSound(deviceId: String) async throws -> DeviceSound? {
+        let response = try await send(
+            method: "POST",
+            path: PlaybackSettings.path + "GetDeviceSettings",
+            encoded: PlaybackSettings.readRequest(deviceId: deviceId),
+            format: "application/x-protobuf",
+            reading: true,
+        )
+        return PlaybackSettings.sound(in: response)
+    }
+
+    /// Turns volume normalization on or off for a device.
+    func setNormalize(_ isOn: Bool, deviceId: String) async throws {
+        try await writeDeviceValue(
+            body: PlaybackSettings.writeBoolRequest(field: PlaybackSettings.Field.normalize, value: isOn, deviceId: deviceId),
+        )
+    }
+
+    /// Switches the device's equalizer on or off.
+    func setEqualizerEnabled(_ isOn: Bool, deviceId: String) async throws {
+        try await writeDeviceValue(
+            body: PlaybackSettings.writeBoolRequest(
+                field: PlaybackSettings.Field.equalizerEnabled,
+                value: isOn,
+                deviceId: deviceId,
+            ),
+        )
+    }
+
+    /// Sets one equalizer band's gain in dB; `band` is 0 to 5, low shelf first.
+    func setEqualizerGain(_ gain: Float, band: Int, deviceId: String) async throws {
+        let field = PlaybackSettings.Field.equalizerGains[band]
+        try await writeDeviceValue(
+            body: PlaybackSettings.writeFloatRequest(field: field, value: gain, deviceId: deviceId),
+        )
+    }
+
+    private func writeDeviceValue(body: Data) async throws {
+        try await send(
+            method: "POST",
+            path: PlaybackSettings.path + "WriteDeviceValue",
+            encoded: body,
+            format: "application/x-protobuf",
+        )
     }
 
     /// Stores the quality a Connect device streams at; it plays at it from the next song.
@@ -516,18 +594,72 @@ nonisolated struct SpclientAPI: Sendable {
         try await changeRootlist(username: username, .remove(uris: [Self.uri(playlistId)]))
     }
 
-    /// The rootlist is the library's list of playlists, and it is a list like any other — so
-    /// membership is an `ADD` or a `REM` against it rather than an endpoint of its own.
+    /// The library's rootlist as Spotify holds it: playlists and folders in order.
     ///
-    /// Addressed by **username**, not display name: this is the account's own id, which
-    /// `profileAttributes` supplies. Nothing else in the app needs it, which is why the callers
-    /// pass it down rather than this type holding a profile.
-    private func changeRootlist(username: String, _ op: PlaylistOp) async throws {
-        try await send(
+    /// The web player asks with this `decorate` list, which is what makes the answer carry each
+    /// entry's attributes as well as the list's revision (mirrorfm's client sends the same).
+    func rootlist(username: String) async throws -> Rootlist {
+        let urlString = "\(Self.baseURL.absoluteString)playlist/v2/user/\(username)/rootlist?decorate=revision%2Clength%2Cattributes%2Ctimestamp%2Cowner"
+        debugLog("SpclientAPI", "[GET] \(urlString)")
+
+        guard let url = URL(string: urlString) else {
+            throw SpclientError.malformedResponse
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let body = try await send(request, reading: true)
+
+        guard let rootlist = try? JSONDecoder().decode(Rootlist.self, from: body) else {
+            throw SpclientError.malformedResponse
+        }
+        debugLog("SpclientAPI", "rootlist: \(rootlist.uris.count) entries, revision \(rootlist.revision ?? "none")")
+        return rootlist
+    }
+
+    /// Moves one rootlist entry to another place, by index — the form the web player's own
+    /// reorder takes. Both indices are positions in the list the caller read a moment before.
+    func moveInRootlist(
+        username: String,
+        from: Int,
+        to: Int,
+        length: Int = 1,
+        baseRevision: String? = nil,
+    ) async throws {
+        try await changeRootlist(
+            username: username,
+            .move(fromIndex: from, length: length, toIndex: to),
+            baseRevision: baseRevision,
+        )
+
+        #if DEBUG
+        // The reply says the change was taken, not where the entry ended up. Reading the order
+        // back says that, and a move is otherwise invisible until another client shows it.
+        if let order = try? await rootlist(username: username) {
+            let position = order.uris.indices.contains(to) ? order.uris[to] : "past the end"
+            debugLog("SpclientAPI", "rootlist move \(from) → \(to): now \(position) of \(order.uris.count)")
+            debugLog("SpclientAPI", "rootlist order: \(order.uris.prefix(40).joined(separator: " | "))")
+        }
+        #endif
+    }
+
+    private func changeRootlist(
+        username: String,
+        _ op: PlaylistOp,
+        baseRevision: String? = nil,
+    ) async throws {
+        let changes = PlaylistListChanges(op, baseRevision: baseRevision)
+        let encoded = try JSONEncoder().encode(changes)
+        debugLog("SpclientAPI", "rootlist change body: \(String(decoding: encoded, as: UTF8.self))")
+
+        let body = try await send(
             method: "POST",
             path: "playlist/v2/user/\(username)/rootlist/changes",
-            body: PlaylistListChanges(op),
+            encoded: encoded,
         )
+        // The answer carries the revision the service applied. Logged because a move is the one
+        // op whose effect cannot be seen here: a body it ignores is still answered `200`.
+        debugLog("SpclientAPI", "rootlist \(op.kind) answered \(String(decoding: body.prefix(400), as: UTF8.self))")
     }
 
     private static func uri(_ playlistId: String) -> String {
