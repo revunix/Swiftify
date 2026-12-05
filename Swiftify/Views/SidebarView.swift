@@ -315,7 +315,6 @@ struct SidebarView: View {
         .scrollContentBackground(.hidden)
         // The list still owns the selection, so clicks and the keyboard work, but the system's
         // opaque accent fill is switched off and the rows draw the window's glass instead.
-        .background(SidebarSelectionHighlight())
         .safeAreaInset(edge: .bottom) {
             footer
         }
@@ -334,6 +333,14 @@ struct SidebarView: View {
             }
             if !store.playlistsPagination.isLoaded {
                 try? await playlistService.loadUserPlaylists()
+            }
+
+            // The table's own highlight returns when it is rebuilt, as opening the drawer does;
+            // keep it off while the sidebar is on screen so the glass is the only selection.
+            hideSidebarSelectionHighlight()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                hideSidebarSelectionHighlight()
             }
         }
     }
@@ -902,19 +909,10 @@ private struct SidebarSelectionBackground: View {
 
 /// Turns off the sidebar table's own selection highlight, so the rows can draw the glass
 /// capsule themselves while the List keeps owning selection, keyboard navigation and clicks.
-private struct SidebarSelectionHighlight: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { hide(in: view.window) }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { hide(in: nsView.window) }
-    }
-
-    private func hide(in window: NSWindow?) {
-        guard let content = window?.contentView else { return }
+@MainActor
+private func hideSidebarSelectionHighlight() {
+    for window in NSApp.windows where window.isVisible {
+        guard let content = window.contentView else { continue }
 
         func visit(_ view: NSView) {
             if let table = view as? NSTableView {
