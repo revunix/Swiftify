@@ -39,6 +39,21 @@ struct MirroredQueueTests {
         ids.map { "spotify:track:\($0)" }
     }
 
+    /// The DJ's spoken segments are marked in the row's own metadata, and a song is not: the
+    /// player bar keys on that mark to say the DJ is talking rather than a song playing.
+    @Test func `a narration row is marked and a song is not`() {
+        var state = PlayerState()
+        var narration = ProvidedTrack(uri: "spotify:track:n", uid: "uid-n")
+        narration.metadata = ["lexicon_set_type": "your_dj"]
+        state.track = narration
+        state.nextTracks = [row("t1")]
+
+        let queue = LibrespotClient.mirroredQueue(of: state)
+
+        #expect(queue.currentTrack?.isDJNarration == true)
+        #expect(queue.nextTracks.first?.isDJNarration == false)
+    }
+
     @Test func `with repeat off, the queue ends with the context's last track`() {
         let queue = LibrespotClient.mirroredQueue(of: album(repeating: false))
 

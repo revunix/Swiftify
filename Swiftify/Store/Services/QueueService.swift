@@ -13,9 +13,11 @@ import Foundation
 final class QueueService {
     private let store: AppStore
     private let trackService: TrackService
+    private let history: PlayHistoryService
     private let player: PlayerModel
     private let network: NetworkMonitor
     private var queueObservation: Task<Void, Never>?
+    private var lastRecordedTrackId: String?
     private var networkObservation: Task<Void, Never>?
 
     /// Identifies this instance and the store it holds in the log. A session makes one, so a
@@ -30,6 +32,7 @@ final class QueueService {
     init(
         store: AppStore,
         trackService: TrackService,
+        history: PlayHistoryService,
         player: PlayerModel = .shared,
         network: NetworkMonitor = .shared,
     ) {
@@ -37,8 +40,19 @@ final class QueueService {
         tag = "[svc#\(Self.instanceCount) store:\(storeTag(store))]"
         self.store = store
         self.trackService = trackService
+        self.history = history
         self.player = player
         self.network = network
+    }
+
+    /// Notes the track that plays, once per change: the history the stats page reads. A pause or
+    /// a snapshot that repeats the same row is not another play.
+    private func recordPlay() {
+        guard let trackId = player.queueEntries.currentTrack?.trackId,
+              trackId != lastRecordedTrackId
+        else { return }
+        lastRecordedTrackId = trackId
+        history.record(trackId: trackId)
     }
 
     /// The observations hold the service weakly, but would otherwise wait on what they watch
@@ -66,6 +80,7 @@ final class QueueService {
                 let contextInfo = queue?.context.map { " context=\($0)," } ?? ""
                 log("Queue updated from the player:\(contextInfo) prev=\(rows.previousTracks.count), current=\(rows.currentTrack != nil ? 1 : 0), next=\(rows.nextTracks.count)")
                 hydrate()
+                recordPlay()
             }
         }
 

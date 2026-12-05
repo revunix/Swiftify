@@ -38,6 +38,13 @@ final class PlayerModel {
     /// than worked out on each read, because the queue panel reads it once per row.
     private(set) var queueEntries = Queue(nil)
 
+    /// Whether the DJ is talking: the row that plays is one of its spoken segments rather than a
+    /// song. A segment has no track of its own in the store, so `lexicon_set_type` on the row is
+    /// the only thing that names it, and the bar says so where a song's artist goes.
+    var isDJNarrating: Bool {
+        queue?.currentTrack?.isDJNarration ?? false
+    }
+
     /// The active Connect device, or nil while none is. A transfer sets it ahead
     /// of the cluster; see `setActiveDevice(_:)`.
     private(set) var activeDeviceId: String?

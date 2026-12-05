@@ -711,6 +711,32 @@ final class PlaybackViewModel {
         seekSubject.send(positionMs)
     }
 
+    /// When the player is to pause itself, as the moment the timer was set for; nil while none
+    /// runs. The timer lives in this process-wide model, so closing the window does not stop it.
+    private(set) var sleepTimerEndsAt: Date?
+    private var sleepTimerTask: Task<Void, Never>?
+
+    /// Pauses what plays after `interval` seconds, replacing a timer already running; nil turns
+    /// it off. The command goes to the active device, so a phone is paused as readily as this Mac.
+    func setSleepTimer(after interval: TimeInterval?) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+
+        guard let interval, interval > 0 else {
+            sleepTimerEndsAt = nil
+            return
+        }
+
+        let endsAt = Date().addingTimeInterval(interval)
+        sleepTimerEndsAt = endsAt
+        sleepTimerTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(interval))
+            guard !Task.isCancelled, let self else { return }
+            sleepTimerEndsAt = nil
+            pause()
+        }
+    }
+
     func pause() {
         // The cluster reports the paused state; nothing is asserted here.
         sendTransportCommand(.pause)
@@ -1394,6 +1420,9 @@ final class PlaybackViewModel {
                 guard let self, isInitialized, let to = player.activeDeviceId, !to.isEmpty,
                       let from = commandSource else { return }
                 let percent = Int((newVolume * 100).rounded())
+                // Soloist has no volume of its own to come back to, so the level goes here as
+                // well as to the device: the next launch hands it back as `--initial-volume`.
+                PlayerVolume.lastPercent = percent
                 Task {
                     try? await SpclientAPI().setVolume(
                         percent: percent,

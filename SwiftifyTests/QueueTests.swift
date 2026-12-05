@@ -135,7 +135,7 @@ struct QueueHydrationTests {
                 return Dictionary(uniqueKeysWithValues: trackIds.map { ($0, track(id: $0)) })
             },
         )
-        let queueService = QueueService(store: store, trackService: trackService, player: player)
+        let queueService = QueueService(store: store, trackService: trackService, history: PlayHistoryService(fileURL: FileManager.default.temporaryDirectory.appending(path: "play-history-\(UUID().uuidString).json"), entries: []), player: player)
 
         queueService.activate()
         try await waitUntil { attempts.count == 1 }
@@ -169,7 +169,7 @@ extension QueueHydrationTests {
             },
         )
         let network = NetworkMonitor(satisfied: false)
-        let queueService = QueueService(store: store, trackService: trackService, player: player, network: network)
+        let queueService = QueueService(store: store, trackService: trackService, history: PlayHistoryService(fileURL: FileManager.default.temporaryDirectory.appending(path: "play-history-\(UUID().uuidString).json"), entries: []), player: player, network: network)
 
         queueService.activate()
         try await waitUntil { attempts.count == 1 }
