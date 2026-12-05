@@ -39,7 +39,7 @@ Swiftify is an independent Spotify client for the Mac. It speaks Spotify's own p
 ### Design and details
 
 - **Native Liquid Glass.** SwiftUI surfaces, a sidebar that carries the traffic lights, glass cards and controls, light and dark, six accent choices including Neutral, true black, and a Transparency slider that reaches every window.
-- **Stats.** Top tracks, artists, albums and genres from [stats.fm](https://stats.fm), with a local chart of the weeks this Mac has listened.
+- **Stats.** Top tracks, artists and albums from Spotify's own top lists, with a local chart of the weeks this Mac has listened.
 - **Keyboard and media keys.** Fixed shortcuts, Space for playback, and Now Playing in Control Center.
 - **Private by construction.** One OAuth grant, tokens in the Keychain, and no Spotify Web API application to set up.
 
@@ -137,7 +137,7 @@ swiftformat --swiftversion 6.4 .
 
 - Playback on this Mac is Spotify's [Soloist](https://developer.spotify.com/dashboard/soloist), which Swiftify downloads and runs.
 - Spotify Connect follows the protocol work of [librespot](https://github.com/librespot-org/librespot).
-- Stats come from [stats.fm](https://stats.fm); lyrics that Spotify does not license come from [LRCLIB](https://lrclib.net).
+- Lyrics that Spotify does not license come from [LRCLIB](https://lrclib.net).
 - Swiftify is a fork of [Spotifly](https://github.com/ralph/Spotifly) by Ralph von der Heyden.
 - Swiftify is an independent project, not affiliated with, endorsed by, or supported by Spotify.
 
