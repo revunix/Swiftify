@@ -22,6 +22,9 @@ struct TrackContextMenu: View {
     @Environment(PlaylistService.self) private var playlistService
 
     @Binding var showNewPlaylistDialog: Bool
+    /// The playlist picker, which the caller presents: a sheet cannot be opened from inside a
+    /// `Menu`'s own content.
+    @Binding var showPlaylistPicker: Bool
     var onPlaylistAdded: (() -> Void)?
     var onNavigate: (() -> Void)?
 
@@ -82,20 +85,16 @@ struct TrackContextMenu: View {
         }
 
         // Playlist Management Section
-        Menu {
-            Button {
-                showNewPlaylistDialog = true
-            } label: {
-                Label("track.menu.add_to_new_playlist", systemImage: "plus")
-            }
-
-            PlaylistSubmenuContent(
-                store: store,
-                playlistService: playlistService,
-                onAddToPlaylist: addToPlaylist,
-            )
+        Button {
+            showPlaylistPicker = true
         } label: {
             Label("track.menu.add_to_playlist", systemImage: "music.note.list")
+        }
+
+        Button {
+            showNewPlaylistDialog = true
+        } label: {
+            Label("track.menu.add_to_new_playlist", systemImage: "plus")
         }
 
         if let item = removableItem {
@@ -212,6 +211,7 @@ extension TrackContextMenu {
         self.selectionId = selectionId
         self.itemUid = itemUid
         _showNewPlaylistDialog = .constant(false)
+        _showPlaylistPicker = .constant(false)
         onPlaylistAdded = nil
         onNavigate = nil
     }

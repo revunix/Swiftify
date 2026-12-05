@@ -26,6 +26,8 @@ struct NowPlayingBarView: View {
 
     @State private var showFullErrorMessage = false
     @State private var showDevices = false
+    @State private var showNewPlaylistDialog = false
+    @State private var showPlaylistPicker = false
 
     /// Whether something is currently playing or queued
     private var hasPlayback: Bool {
@@ -67,6 +69,15 @@ struct NowPlayingBarView: View {
             .task(id: playbackViewModel.currentTrackId) {
                 await resolveCurrentTrackMetadataIfNeeded()
             }
+            .newPlaylistPrompt(
+                isPresented: $showNewPlaylistDialog,
+                trackId: playbackViewModel.currentTrackId,
+                onAdded: {},
+            )
+            .addToPlaylistPicker(
+                isPresented: $showPlaylistPicker,
+                track: playbackViewModel.currentTrack,
+            )
     }
 
     // MARK: - Player Layout
@@ -104,6 +115,20 @@ struct NowPlayingBarView: View {
                 }
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity)
+                // The track's own menu on the cover and the text beside it: favouriting, the
+                // queue, and the two ways into a playlist.
+                .contextMenu {
+                    if let track = playbackViewModel.currentTrack {
+                        TrackContextMenu(
+                            track: track,
+                            currentSection: navigationCoordinator.selectedNavigationItem ?? .startpage,
+                            selectionId: nil,
+                            itemUid: nil,
+                            showNewPlaylistDialog: $showNewPlaylistDialog,
+                            showPlaylistPicker: $showPlaylistPicker,
+                        )
+                    }
+                }
             }
 
             trailingControls
@@ -133,6 +158,8 @@ struct NowPlayingBarView: View {
                 DevicePickerPopover(isPresented: $showDevices)
             }
 
+            SleepTimerControl()
+
             VolumeControl()
 
             // The mini player has no inspector, and this is its only way back to the full window
@@ -152,7 +179,7 @@ struct NowPlayingBarView: View {
                     windowState.isInspectorPresented.toggle()
                 } label: {
                     Image(systemName: "sidebar.right")
-                        .foregroundStyle(windowState.isInspectorPresented ? Color.accentColor : Color.accentColor.opacity(0.55))
+                        .foregroundStyle(windowState.isInspectorPresented ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.plain)
                 .named("inspector.title")
@@ -252,6 +279,18 @@ struct NowPlayingBarView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(12)
                     }
+            } else if player.isDJNarrating {
+                // The DJ talking, where a song's title and artist would be: a narration segment
+                // has no track in the store, so the row's own mark is all that names it. The
+                // waveform moves while it speaks.
+                Label {
+                    Text("player.dj_speaking")
+                } icon: {
+                    Image(systemName: "waveform")
+                        .symbolEffect(.variableColor.iterative, isActive: player.playback?.isPlaying ?? false)
+                }
+                .font(.subheadline.weight(.semibold))
+                .accessibilityElement(children: .combine)
             } else if let track = playbackViewModel.currentTrack {
                 Text(track.name)
                     .font(.subheadline.weight(.semibold))
@@ -360,7 +399,7 @@ struct NowPlayingBarView: View {
             playbackViewModel.cycleRepeat()
         } label: {
             Image(systemName: mode == .track ? "repeat.1" : "repeat")
-                .foregroundStyle(mode == .off ? Color.accentColor.opacity(0.55) : Color.accentColor)
+                .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         }
         // Greyed out only where it would switch repeat on and cannot: a radio. Once on, as
         // repeat-one carried into a radio, its next step leads back to off, which is allowed.
@@ -407,6 +446,11 @@ struct NowPlayingBarView: View {
 /// own, so the ticks and the hover redraw this alone and not the bar.
 private struct TrackProgress<Info: View>: View {
     @Environment(PlaybackViewModel.self) private var playbackViewModel
+    @Environment(PlayerModel.self) private var player
+
+    /// The quality Spotify streams to Soloist, shown under the time — while Soloist is what
+    /// plays, since it is its streaming quality and not another device's.
+    private let engine = SoloistEngine.shared
 
     let showsTime: Bool
     let info: Info
@@ -427,12 +471,20 @@ private struct TrackProgress<Info: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     if showsTime {
-                        Text(verbatim: "\(position) / \(duration)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .fixedSize()
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text(verbatim: "\(position) / \(duration)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+
+                            if player.isPlayingHere, let quality = engine.audioQuality {
+                                Text(quality.title)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .fixedSize()
                     }
                 }
 
@@ -450,6 +502,59 @@ private struct TrackProgress<Info: View>: View {
                 .accessibilityValue(Text("now_playing.position_value \(position) \(duration)"))
                 .onHover { isHovering = $0 }
             }
+        }
+        // Soloist's device id arrives with its registration, so the quality is read then rather
+        // than at the bar's first appearance, when there is nothing to ask about.
+        .task(id: engine.deviceId) {
+            await engine.loadAudioQuality()
+        }
+    }
+}
+
+// MARK: - Sleep timer
+
+/// Minutes until the player pauses itself: a menu while none runs, the countdown once one does.
+/// A click on the running timer turns it off.
+private struct SleepTimerControl: View {
+    @Environment(PlaybackViewModel.self) private var playbackViewModel
+
+    private static let choices = [15, 30, 45, 60]
+
+    var body: some View {
+        if let endsAt = playbackViewModel.sleepTimerEndsAt {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let seconds = max(0, endsAt.timeIntervalSince(context.date))
+
+                Button {
+                    playbackViewModel.setSleepTimer(after: nil)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "moon.zzz.fill")
+                        Text(verbatim: formatTrackTime(milliseconds: Int(seconds * 1000)))
+                            .monospacedDigit()
+                    }
+                }
+                .help("sleep.cancel")
+                .accessibilityLabel("sleep.menu")
+                .accessibilityValue(Text(verbatim: formatTrackTime(milliseconds: Int(seconds * 1000))))
+            }
+        } else {
+            Menu {
+                ForEach(Self.choices, id: \.self) { minutes in
+                    Button {
+                        playbackViewModel.setSleepTimer(after: TimeInterval(minutes) * 60)
+                    } label: {
+                        Text("sleep.minutes \(minutes)")
+                    }
+                }
+            } label: {
+                Image(systemName: "moon.zzz")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("sleep.menu")
+            .accessibilityLabel("sleep.menu")
         }
     }
 }
@@ -530,7 +635,8 @@ private struct VolumeControl: View {
 
 // MARK: - Glass Effect Background
 
-/// Applies either a solid background (mini player) or liquid glass effect (expanded mode)
+/// Applies the bar's Liquid Glass: the floating capsule in the window, and the window's own
+/// glass behind the mini player, which fills its frame.
 private struct NowPlayingBarBackground: ViewModifier {
     let isMiniPlayerMode: Bool
 
@@ -539,7 +645,6 @@ private struct NowPlayingBarBackground: ViewModifier {
     func body(content: Content) -> some View {
         if isMiniPlayerMode {
             content
-                .background(Color(NSColor.windowBackgroundColor))
         } else {
             // A neutral glass, not the cover's colour, with a hairline edge that separates it
             // from the page.
@@ -605,14 +710,14 @@ private struct DevicePickerPopover: View {
                             Spacer(minLength: 0)
                             if device.isActive {
                                 Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(.tint)
                             }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .contentShape(.rect)
                         .background(
-                            device.isActive ? Color.accentColor.opacity(0.12) : Color.clear,
+                            device.isActive ? AnyShapeStyle(.tint.opacity(0.12)) : AnyShapeStyle(Color.clear),
                             in: .rect(cornerRadius: 6),
                         )
                     }

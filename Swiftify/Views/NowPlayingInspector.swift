@@ -15,9 +15,9 @@ struct NowPlayingInspector: View {
     @Environment(PlayerModel.self) private var player
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
+    @Environment(PlaylistService.self) private var playlistService
+    @Environment(WindowState.self) private var windowState
     @Environment(\.colorScheme) private var colorScheme
-
-    private let engine = SoloistEngine.shared
 
     static let width: CGFloat = 320
 
@@ -31,23 +31,13 @@ struct NowPlayingInspector: View {
         colorScheme == .dark ? .white : .primary
     }
 
-    /// The quality Spotify streams to Soloist, where it has been read.
-    private func qualityTitle(_ quality: AudioQuality) -> LocalizedStringKey {
-        switch quality {
-        case .automatic: "soloist.quality.automatic"
-        case .low: "soloist.quality.low"
-        case .normal: "soloist.quality.normal"
-        case .high: "soloist.quality.high"
-        case .veryHigh: "soloist.quality.very_high"
-        case .lossless: "soloist.quality.lossless"
-        }
-    }
-
     private enum QueueSort {
         case queue, title, artist, time
     }
 
     @State private var queueSort: QueueSort = .queue
+    @State private var showNewPlaylistDialog = false
+    @State private var showPlaylistPicker = false
     /// The order the user dragged Up Next into, as row keys. A view order: the player's queue is
     /// Spotify's own and has no reorder command, so this changes what the drawer lists, not what
     /// plays next.
@@ -87,9 +77,6 @@ struct NowPlayingInspector: View {
                         .allowsHitTesting(false)
                 }
             }
-            .task {
-                await engine.loadAudioQuality()
-            }
             .task(id: displayedImages) {
                 if let images = displayedImages {
                     selectionTint = await CoverPalette.tint(for: images)
@@ -99,12 +86,58 @@ struct NowPlayingInspector: View {
             }
     }
 
+    /// Music's two panes under the cover: what comes next, and the words of what plays now.
+    ///
+    /// Read from `WindowState` rather than kept here, so the View menu's Lyrics item and this
+    /// picker are one state: the menu opens the drawer on the lyrics, the picker goes back.
+    private var panePicker: some View {
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                paneButton("inspector.up_next", showsLyrics: false)
+                paneButton("inspector.lyrics", showsLyrics: true)
+            }
+        }
+        // Centred, and never focused: a focused control takes the space bar, which plays and
+        // pauses.
+        .frame(maxWidth: .infinity)
+        .focusable(false)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+    }
+
+    /// One pane as a glass capsule; the open one is the prominent style, as the start page's
+    /// range picker is.
+    @ViewBuilder
+    private func paneButton(_ title: LocalizedStringKey, showsLyrics: Bool) -> some View {
+        let button = Button {
+            windowState.showsLyrics = showsLyrics
+        } label: {
+            Text(title)
+                .font(.callout)
+                .padding(.horizontal, 10)
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+        .help(Text(title))
+
+        if windowState.showsLyrics == showsLyrics {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.glass)
+        }
+    }
+
     private var drawer: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let track = playbackViewModel.currentTrack {
                 nowPlaying(track)
+                panePicker
 
-                upNext
+                if windowState.showsLyrics {
+                    LyricsView(track: track)
+                } else {
+                    upNext
+                }
             } else {
                 ContentUnavailableView("inspector.nothing_playing", systemImage: "music.note")
             }
@@ -168,46 +201,62 @@ struct NowPlayingInspector: View {
                     )
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.name)
-                        .font(.title.bold())
-                    Text(track.artistName)
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.name)
+                            .font(.title.bold())
+                        Text(track.artistName)
+                    }
+                    .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    addToPlaylistMenu(track)
                 }
                 .foregroundStyle(overlayTextColor)
-                .lineLimit(1)
                 .padding(16)
             }
             .frame(width: Self.width, height: 420)
-
-            VStack(spacing: 12) {
-                VStack(spacing: 3) {
-                    if let albumName = track.albumName {
-                        Text(albumName)
-                            .font(.subheadline)
-                            .foregroundStyle(.tertiary)
-                    }
-
-                    if let quality = engine.audioQuality {
-                        Label(qualityTitle(quality), systemImage: "waveform")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary, in: .capsule)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .lineLimit(1)
-                .multilineTextAlignment(.center)
-
+            .overlay(alignment: .topLeading) {
                 if let context = contextInfo {
-                    playingFrom(context)
+                    contextTitle(context)
+                        .padding(16)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+
+            if let albumName = track.albumName {
+                Text(albumName)
+                    .font(.subheadline)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .frame(maxWidth: .infinity)
+        .newPlaylistPrompt(isPresented: $showNewPlaylistDialog, trackId: track.id, onAdded: {})
+        .addToPlaylistPicker(isPresented: $showPlaylistPicker, track: track)
+    }
+
+    /// The track's way into a playlist, over the Canvas beside its name: one glass button that
+    /// opens the picker, where the playlists can be searched.
+    private func addToPlaylistMenu(_ track: Track) -> some View {
+        Button {
+            showPlaylistPicker = true
+        } label: {
+            // The system's glass, not a material drawn by hand: over the Canvas a
+            // `ultraThinMaterial` circle disappeared into the picture, and the glyph in it was
+            // `text.badge.plus`, whose two parts read as one speck at this size.
+            Image(systemName: "plus")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 24, height: 24)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .fixedSize()
+        .help("track.menu.add_to_playlist")
     }
 
     /// The queue's context: the playlist or album it was started from, named as the store names
@@ -226,30 +275,27 @@ struct NowPlayingInspector: View {
         return (route, name)
     }
 
-    private func playingFrom(_ context: (route: Route?, name: String)) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "music.note.list")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    /// The playlist or album the queue was started from, named over the Canvas as Spotify names
+    /// it — and a link to its page where it has one.
+    @ViewBuilder
+    private func contextTitle(_ context: (route: Route?, name: String)) -> some View {
+        let label = Text(context.name)
+            .font(.headline)
+            .foregroundStyle(overlayTextColor)
+            .lineLimit(1)
+            .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
 
-            if let route = context.route {
-                Button {
-                    navigationCoordinator.navigate(to: route)
-                } label: {
-                    Text("queue.context_name \(context.name)")
-                        .foregroundStyle(.tint)
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Text("queue.context_name \(context.name)")
-                    .lineLimit(1)
+        if let route = context.route {
+            Button {
+                navigationCoordinator.navigate(to: route)
+            } label: {
+                label
             }
+            .buttonStyle(.plain)
+            .help(Text("queue.context_name \(context.name)"))
+        } else {
+            label
         }
-        .font(.callout)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.quaternary, in: .capsule)
     }
 
     /// Everything the store has metadata for, so the drawer is the queue rather than a preview.
@@ -314,12 +360,10 @@ struct NowPlayingInspector: View {
     private var upNext: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("inspector.up_next")
-                    .font(.headline)
-                Spacer()
                 Text(localizedNumberString("metadata.tracks", player.queueEntries.nextTracks.count))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Spacer()
 
                 Menu {
                     Button("queue.order") {

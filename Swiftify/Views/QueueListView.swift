@@ -43,115 +43,187 @@ struct QueueListView: View {
     @Environment(PlayerModel.self) private var player
     @Environment(PlaybackViewModel.self) private var playbackViewModel
 
-    /// The queue as table rows, numbered over the whole queue: previous, current, next, beside
-    /// the row of the queue a double-click on each plays, at the same index. A track whose
-    /// metadata has not arrived has no row.
-    ///
-    /// A row is named by its uid where it has one, which stays with it as the queue moves on,
-    /// so a skip shifts no ids and the rows keep their covers, as the inspector's do.
-    private func queueRows() -> (rows: [TrackTableRow], plays: [PlaybackViewModel.QueueRow], currentRowId: String?) {
-        let queue = player.queueEntries
-        var rows: [TrackTableRow] = []
-        var plays: [PlaybackViewModel.QueueRow] = []
-        var currentRowId: String?
-        var usedIds: Set<String> = []
+    @State private var selectedRowId: String?
+    @State private var newPlaylistTrackId: String?
+    @State private var infoRow: TrackTableRow?
 
-        func append(_ entry: QueueEntry, _ track: Track, _ play: PlaybackViewModel.QueueRow) {
+    // MARK: - Row building
+
+    private struct QueueSection: Identifiable {
+        enum Kind { case previous, current, next }
+        var id: Kind { kind }
+        let kind: Kind
+        let rows: [TrackTableRow]
+        let plays: [PlaybackViewModel.QueueRow]
+    }
+
+    /// Splits the queue into three sections: previous, current, next.
+    private func sections() -> (sections: [QueueSection], currentRowId: String?) {
+        let queue = player.queueEntries
+        var usedIds: Set<String> = []
+        var currentRowId: String?
+
+        func makeRow(_ entry: QueueEntry, _ track: Track, _ play: PlaybackViewModel.QueueRow, number: Int) -> (TrackTableRow, PlaybackViewModel.QueueRow) {
             var id: String = switch play {
             case let .previous(index, _): entry.uid ?? "p\(index)"
             case .current: entry.uid ?? "current"
             case let .next(index, _, _): entry.uid ?? "n\(index)"
             }
-            // A context repeating wraps into the next tracks with the uids of rows already
-            // listed; a table needs every id once.
             if !usedIds.insert(id).inserted {
-                id += "#\(rows.count)"
+                id += "#\(number)"
                 usedIds.insert(id)
             }
-            if case .current = play {
-                currentRowId = id
-            }
-            let isPast = if case .previous = play {
-                true
-            } else {
-                false
-            }
-            rows.append(TrackTableRow(
+            if case .current = play { currentRowId = id }
+            let isPast = if case .previous = play { true } else { false }
+            let row = TrackTableRow(
                 id: id,
-                number: rows.count + 1,
+                number: number,
                 track: track,
                 isDimmed: isPast || entry.provider == .unavailable,
                 tag: entry.provider.tag,
-            ))
-            plays.append(play)
+            )
+            return (row, play)
         }
+
+        var prevRows: [TrackTableRow] = []
+        var prevPlays: [PlaybackViewModel.QueueRow] = []
+        var currRows: [TrackTableRow] = []
+        var currPlays: [PlaybackViewModel.QueueRow] = []
+        var nextRows: [TrackTableRow] = []
+        var nextPlays: [PlaybackViewModel.QueueRow] = []
+        var n = 1
 
         for (index, entry) in queue.previousTracks.enumerated() {
             if let track = store.tracks[entry.trackId] {
-                append(entry, track, .previous(index: index, trackUri: track.uri))
+                let (row, play) = makeRow(entry, track, .previous(index: index, trackUri: track.uri), number: n)
+                prevRows.append(row); prevPlays.append(play); n += 1
             }
         }
         if let entry = queue.currentTrack, let track = store.tracks[entry.trackId] {
-            append(entry, track, .current)
+            let (row, play) = makeRow(entry, track, .current, number: n)
+            currRows.append(row); currPlays.append(play); n += 1
         }
         for next in queue.nextRows(in: store.tracks) {
-            append(next.entry, next.track, next.row)
+            let (row, play) = makeRow(next.entry, next.track, next.row, number: n)
+            nextRows.append(row); nextPlays.append(play); n += 1
         }
-        return (rows, plays, currentRowId)
+
+        var result: [QueueSection] = []
+        if !prevRows.isEmpty { result.append(QueueSection(kind: .previous, rows: prevRows, plays: prevPlays)) }
+        if !currRows.isEmpty { result.append(QueueSection(kind: .current, rows: currRows, plays: currPlays)) }
+        if !nextRows.isEmpty { result.append(QueueSection(kind: .next, rows: nextRows, plays: nextPlays)) }
+
+        return (result, currentRowId)
     }
 
     var body: some View {
-        let queue = queueRows()
+        let (sects, currentRowId) = sections()
+        let allEmpty = sects.isEmpty
 
-        VStack(alignment: .leading, spacing: 0) {
-            QueueHeader()
+        GeometryReader { proxy in
+            let columns = TrackColumns(width: proxy.size.width)
 
-            if queue.rows.isEmpty {
-                emptyView
-            } else {
-                // The table is not sortable, so a row's number is its place in `plays`.
-                TrackTable(rows: queue.rows, currentSection: .queue, sortable: false, currentRowId: queue.currentRowId) { row in
-                    playbackViewModel.play(queueRow: queue.plays[row.number - 1])
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        QueueHeader()
+
+                        if allEmpty {
+                            emptyView
+                        } else {
+                            ForEach(sects, id: \.kind) { section in
+                                sectionHeader(section)
+
+                                ForEach(Array(section.rows.enumerated()), id: \.element.id) { idx, row in
+                                    TrackListRowView(
+                                        row: row,
+                                        columns: columns,
+                                        selectionId: nil,
+                                        currentSection: .queue,
+                                        showsNumber: false,
+                                        subtitle: { _ in row.tag.map { "· \($0)" } ?? "" },
+                                        isSelected: selectedRowId == row.id,
+                                        onSelect: { selectedRowId = row.id },
+                                        onPlay: {
+                                            playbackViewModel.play(queueRow: section.plays[idx])
+                                        },
+                                        onNewPlaylist: { newPlaylistTrackId = row.track.id },
+                                        onInfo: { infoRow = row },
+                                    )
+                                    .id(row.id)
+                                    .opacity(row.isDimmed ? 0.5 : 1)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.bottom, 32)
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .scrollToCurrentTrack)) { _ in
+                    guard let currentRowId else { return }
+                    withAnimation { scrollProxy.scrollTo(currentRowId, anchor: .center) }
+                }
+            }
+        }
+        .playerBarClearance()
+        .newPlaylistPrompt(
+            isPresented: Binding(get: { newPlaylistTrackId != nil }, set: { if !$0 { newPlaylistTrackId = nil } }),
+            trackId: newPlaylistTrackId,
+            onAdded: {},
+        )
+        .sheet(item: $infoRow) { row in
+            TrackInfoView(track: row.track, addedAt: row.addedAt)
+        }
+    }
+
+    // MARK: - Section header
+
+    /// The section's name, with how many rows it holds — except "now playing", which is one.
+    @ViewBuilder
+    private func sectionHeader(_ section: QueueSection) -> some View {
+        switch section.kind {
+        case .previous:
+            SectionHeader(title: Text("queue.section.previous")) {
+                countBadge(section.rows.count)
+            }
+        case .current:
+            SectionHeader(Text("queue.section.now_playing"))
+        case .next:
+            SectionHeader(title: Text("queue.section.next")) {
+                countBadge(section.rows.count)
             }
         }
     }
 
-    // MARK: - Empty State
+    private func countBadge(_ count: Int) -> some View {
+        Text(verbatim: "\(count)")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+    }
+
+    // MARK: - Empty state
 
     private var emptyView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "list.bullet")
-                .font(.system(size: 40))
-                .foregroundStyle(.secondary)
-            Text("empty.queue_empty")
-                .font(.headline)
-            Text("empty.queue_empty.description")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ContentUnavailableView(
+            "empty.queue_empty",
+            systemImage: "list.bullet",
+            description: Text("empty.queue_empty.description"),
+        )
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
     }
 }
 
-/// "Warteschlange", the counts, and where the queue plays from. A view of its own, so the device
-/// reports it reads, a volume change among them, redraw it and not the table.
+// MARK: - Queue header
+
+/// "Queue", the counts, and where the queue plays from. A view of its own so device
+/// reports (volume changes among them) redraw it and not the track list.
 private struct QueueHeader: View {
     @Environment(AppStore.self) private var store
     @Environment(PlayerModel.self) private var player
     @Environment(DeviceService.self) private var deviceService
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
 
-    /// The context the queue plays from: its name, and the page the name opens, where it has
-    /// one. Read from the player, which says what it plays from with every queue it publishes:
-    /// a copy in the store kept the last non-empty one, so a bare list of tracks played under
-    /// the name of the album before it.
-    ///
-    /// The app's own name comes first, as the one it shows everywhere else: the store's, and
-    /// for Liked Songs, which plays as a playlist the store has no entry for, the section's.
-    /// The player's, from the resolver or the cluster, names the rest, such as a playlist
-    /// started on another device or a radio station, which has no page to open.
     private var contextInfo: (route: Route?, name: String)? {
         guard let queue = player.queue, let uri = queue.context else { return nil }
 
@@ -166,37 +238,57 @@ private struct QueueHeader: View {
         return (route, name)
     }
 
+    /// The song the queue sits on: the band's portrait and the colour it takes. Nil while the
+    /// queue is empty or the track's metadata has not arrived, and the band is then plain.
+    private var currentTrack: Track? {
+        player.queueEntries.currentTrack.flatMap { store.tracks[$0.trackId] }
+    }
+
     var body: some View {
         let queue = player.queueEntries
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text("queue.title")
-                .font(.largeTitle.bold())
+        HeroBand(tintSource: currentTrack?.images) {
+            HStack(alignment: .center, spacing: 18) {
+                if let track = currentTrack {
+                    Artwork(
+                        images: track.images,
+                        size: 72,
+                        shape: AnyShape(.rect(cornerRadius: 8)),
+                        symbol: "music.note",
+                        symbolFont: .title3,
+                        shadowRadius: 6,
+                    )
+                }
 
-            if queue.length > 0 {
-                Text(verbatim: metadataLine(
-                    localizedNumberString("metadata.tracks", queue.length),
-                    String(localized: "queue.upcoming \(queue.nextTracks.count)"),
-                ))
-                .foregroundStyle(.secondary)
-            }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("queue.title")
+                        .font(.system(size: 30, weight: .bold))
 
-            // "Playing from X on Y"
-            if let device = player.activeDevice {
-                playingFromText(device: device)
-                    .foregroundStyle(.secondary)
+                    if queue.length > 0 {
+                        Text(verbatim: metadataLine(
+                            localizedNumberString("metadata.tracks", queue.length),
+                            String(localized: "queue.upcoming \(queue.nextTracks.count)"),
+                        ))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+
+                    if let device = player.activeDevice {
+                        playingFromText(device: device)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
     private func playingFromText(device: Device) -> some View {
-        let deviceIcon = deviceService.deviceIcon(for: device.type)
-
         HStack(spacing: 4) {
             if let context = contextInfo {
                 Text("queue.playing_from")
@@ -215,23 +307,23 @@ private struct QueueHeader: View {
 
                 Text("queue.on_device")
             } else {
-                // A bare list of tracks, or a context nothing names.
                 Text("queue.playing_on")
             }
 
-            Image(systemName: deviceIcon)
+            Image(systemName: deviceService.deviceIcon(for: device.type))
             Text(device.name)
         }
     }
 }
 
+// MARK: - TrackProvider tag
+
 private extension TrackProvider {
-    /// The tag a queue row shows: Q queued by hand, C from the context, A autoplay; none for
-    /// a track the player could not name.
+    /// The short tag a queue row shows: Q queued by hand, C from the context, A autoplay.
     var tag: String? {
         switch self {
         case .queue: "Q"
-        case .context: "C"
+        case .context: nil     // context rows are the majority — no tag keeps them clean
         case .autoplay: "A"
         case .unavailable: nil
         }

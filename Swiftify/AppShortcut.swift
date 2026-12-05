@@ -20,13 +20,13 @@ enum AppShortcut: CaseIterable {
     case search
     case sidebar
     case inspector
+    case lyrics
     case miniPlayer
     case back
     case forward
     case favorites
     case playlists
     case albums
-    case artists
     case refresh
     case settings
 
@@ -42,13 +42,13 @@ enum AppShortcut: CaseIterable {
         case .search: "menu.search"
         case .sidebar: "preferences.shortcut.sidebar"
         case .inspector: "inspector.title"
+        case .lyrics: "inspector.lyrics"
         case .miniPlayer: "mini_player.menu"
         case .back: "nav.back"
         case .forward: "nav.forward"
         case .favorites: "menu.favorites"
         case .playlists: "menu.playlists"
         case .albums: "menu.albums"
-        case .artists: "menu.artists"
         case .refresh: "menu.refresh"
         case .settings: "nav.settings"
         }
@@ -65,13 +65,13 @@ enum AppShortcut: CaseIterable {
         case .search: KeyboardShortcut("f", modifiers: .command)
         case .sidebar: KeyboardShortcut("s", modifiers: [.control, .command])
         case .inspector: KeyboardShortcut("i", modifiers: [.option, .command])
+        case .lyrics: KeyboardShortcut("l", modifiers: [.option, .command])
         case .miniPlayer: KeyboardShortcut("m", modifiers: [.option, .command])
         case .back: KeyboardShortcut("[", modifiers: .command)
         case .forward: KeyboardShortcut("]", modifiers: .command)
         case .favorites: KeyboardShortcut("1", modifiers: .command)
         case .playlists: KeyboardShortcut("2", modifiers: .command)
         case .albums: KeyboardShortcut("3", modifiers: .command)
-        case .artists: KeyboardShortcut("4", modifiers: .command)
         case .refresh: KeyboardShortcut("r", modifiers: .command)
         case .settings: KeyboardShortcut(",", modifiers: .command)
         }

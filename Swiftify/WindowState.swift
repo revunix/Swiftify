@@ -14,6 +14,8 @@ final class WindowState {
     var isMiniPlayerMode = false
     /// Whether the Now Playing inspector shows beside the content.
     var isInspectorPresented = false
+    /// Which pane the inspector shows: the queue, or the words of the track that plays.
+    var showsLyrics = false
 
     /// Store the previous window frame to restore when exiting mini player
     private var savedWindowFrame: NSRect?
@@ -21,6 +23,12 @@ final class WindowState {
     /// Wide enough for the whole bar, volume and time included.
     static let miniPlayerSize = NSSize(width: NowPlayingBarView.miniPlayerWidth, height: 96)
     static let defaultSize = NSSize(width: 1100, height: 720)
+
+    /// Opens the inspector on its lyrics pane, as the View menu and ⌥⌘L do.
+    func showLyrics() {
+        isInspectorPresented = true
+        showsLyrics = true
+    }
 
     func toggleMiniPlayerMode() {
         if isMiniPlayerMode {

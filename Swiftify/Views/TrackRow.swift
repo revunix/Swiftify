@@ -25,7 +25,9 @@ struct TrackRow: View {
 
     @State private var isTogglingFavorite = false
     @State private var showNewPlaylistDialog = false
+    @State private var showPlaylistPicker = false
     @State private var showPlaylistAddedSuccess = false
+    @State private var isHovering = false
 
     /// Favorite status from the store (single source of truth)
     private var isFavorited: Bool {
@@ -76,12 +78,12 @@ struct TrackRow: View {
             // Track info
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
-                    .font(isCurrentTrack ? .subheadline.weight(.semibold) : .subheadline)
-                    .foregroundStyle(isCurrentTrack ? Color.accentColor : Color.primary)
+                    .font(isCurrentTrack ? .body.weight(.semibold) : .body)
+                    .foregroundStyle(isCurrentTrack ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary))
                     .lineLimit(1)
 
                 Text(track.artistName)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -90,7 +92,7 @@ struct TrackRow: View {
 
             // Duration
             Text(track.durationFormatted)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
 
@@ -117,6 +119,7 @@ struct TrackRow: View {
                     selectionId: nil,
                     itemUid: nil,
                     showNewPlaylistDialog: $showNewPlaylistDialog,
+                    showPlaylistPicker: $showPlaylistPicker,
                     onPlaylistAdded: showSuccessFeedback,
                 )
             } label: {
@@ -124,7 +127,7 @@ struct TrackRow: View {
                 Label("action.more", systemImage: showPlaylistAddedSuccess ? "checkmark.circle.fill" : "ellipsis")
                     .labelStyle(.iconOnly)
                     .font(.caption)
-                    .foregroundStyle(showPlaylistAddedSuccess ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(showPlaylistAddedSuccess ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary))
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
                     .animation(.easeInOut(duration: 0.2), value: showPlaylistAddedSuccess)
@@ -137,7 +140,17 @@ struct TrackRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(isCurrentTrack ? Color.accentColor.opacity(0.1) : Color.clear)
+        // Hover is the row saying it is a row: the search's lists are long, and without it a
+        // click had nothing to land on.
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(
+                    isCurrentTrack
+                        ? AnyShapeStyle(.tint.opacity(0.1))
+                        : (isHovering ? AnyShapeStyle(Color.primary.opacity(0.06)) : AnyShapeStyle(Color.clear)),
+                ),
+        )
+        .onHover { isHovering = $0 }
         .opacity(track.isPlayable ? 1.0 : 0.5)
         .help(ifAny: track.unplayableMessage)
         .contentShape(Rectangle())
@@ -148,6 +161,7 @@ struct TrackRow: View {
                 selectionId: nil,
                 itemUid: nil,
                 showNewPlaylistDialog: $showNewPlaylistDialog,
+                showPlaylistPicker: $showPlaylistPicker,
                 onPlaylistAdded: showSuccessFeedback,
             )
         }
@@ -165,6 +179,7 @@ struct TrackRow: View {
             trackId: track.id,
             onAdded: showSuccessFeedback,
         )
+        .addToPlaylistPicker(isPresented: $showPlaylistPicker, track: track)
     }
 
     /// Plays the row's track. One Spotify will not play starts nothing: played, it would only
