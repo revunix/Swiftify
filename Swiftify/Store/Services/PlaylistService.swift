@@ -442,7 +442,7 @@ final class PlaylistService {
 
         // Built here rather than fetched back: everything a new playlist has is already known,
         // and it is empty by construction — so `tracksLoaded` is true in the strong sense, not
-        // as an assumption. See the "cache what was fetched" rule in AGENTS.md.
+        // as an assumption. See the "cache what was fetched" rule.
         let playlist = Playlist(
             id: id,
             name: name,

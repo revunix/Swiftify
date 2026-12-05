@@ -15,7 +15,7 @@ import Foundation
 ///
 /// That measurement is what set the app's rule rather than the other way round: pathfinder
 /// returns the market recording and offers no way back to the original, so the market id is the
-/// identity everywhere (`AGENTS.md`, "Track identity is the market id"). The Web API path was
+/// identity everywhere ("Track identity is the market id"). The Web API path was
 /// changed to match, not this one.
 extension ImageSet {
     /// Pathfinder returns image sources with dimensions, in the same shape as the Web API's

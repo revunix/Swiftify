@@ -27,7 +27,7 @@ and Spotify Connect — it speaks itself, in Swift.
 |---|---|
 | `Swiftify/Auth/` | One OAuth grant (PKCE) against Spotify's own desktop client id, redirected to a one-shot listener on a loopback port. That single token is the bearer for every HTTP API and the dealer; tokens live in the keychain. |
 | `Swiftify/PartnerAPI/` | The APIs Spotify's own clients use: pathfinder GraphQL at `api-partner.spotify.com` for the library, search and pages, and spclient REST. Every play, transport command and transfer goes over spclient's connect-state (`SpclientAPI.swift`). The public Web API is not used. |
-| `Swiftify/Store/` | The normalized `AppStore` and the services that fill it, and `PlayerModel`, which holds what the UI shows of the player — see `AGENTS.md`. |
+| `Swiftify/Store/` | The normalized `AppStore` and the services that fill it, and `PlayerModel`, which holds what the UI shows of the player. |
 | `Swiftify/SpotifyPlayer.swift` | The static facade over `LibrespotClient.shared`: the session's lifecycle, transfers, and the tracks an album or playlist queues as. The client publishes its state as snapshots, which `PlayerModel` applies on the main actor. Plays and commands do not go through it: `PlaybackViewModel` sends them over connect-state, to the active device or to Soloist. |
 | `Swiftify/Soloist/` | `SoloistEngine` runs Spotify's Soloist, the only player, as a child process, with the key the user enters in Settings → Playback, from Spotify's Soloist dashboard. `SoloistInstaller` downloads it from Spotify and checks that Spotify signed it. Soloist is a Connect device like any other; its loopback WebSocket only says whether it is paired. See `plans/done/soloist-playback.md`. |
 | `Swiftify/SwiftLibrespot/` | Spotify Connect, as a controller. A Swift port of [librespot](https://github.com/librespot-org/librespot)'s protocol handling, which is where the type names come from. It plays nothing. |
@@ -69,7 +69,8 @@ swiftformat --swiftversion 6.4 .
 ## Running and debugging
 
 Debug builds log to stderr through `debugLog`, which compiles away in Release. Run the
-binary directly to read it, and filter by module — `AGENTS.md` lists the prefixes:
+binary directly to read it, and filter by module. The main prefixes are `SpircController`,
+`DealerConnection`, `LibrespotSession`, `LibrespotClient`, `PlaybackViewModel` and `Soloist`:
 
 ```bash
 "$(xcodebuild -scheme Swiftify -showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR /{print $3}')/Swiftify.app/Contents/MacOS/Swiftify" 2>&1 | grep -E 'Soloist|SpircController'

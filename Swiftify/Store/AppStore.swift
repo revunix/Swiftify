@@ -261,7 +261,7 @@ final class AppStore {
                 playlist.description = playlist.description ?? existing.description
             }
             // A loaded playlist that is genuinely empty is preserved too, so it is not fetched
-            // again forever — see the "cache what was fetched" rule in AGENTS.md.
+            // again forever — see the "cache what was fetched" rule.
             if !playlist.tracksLoaded, existing.tracksLoaded || !existing.items.isEmpty {
                 playlist.items = existing.items
                 playlist.totalDurationMs = existing.totalDurationMs

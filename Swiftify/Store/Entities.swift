@@ -446,8 +446,8 @@ enum TrackProvider: String, Codable {
 /// playlist renamed after the search shows that way here too. The entities themselves are
 /// upserted when the search answers.
 ///
-/// Each list is deduplicated: relinking can give two track results one market id (`AGENTS.md`,
-/// "Track identity is the market id"), and the page keys its rows by id.
+/// Each list is deduplicated: relinking can give two track results one market id ("Track
+/// identity is the market id"), and the page keys its rows by id.
 struct SearchResults: Encodable {
     /// Which run of the search these are: a page loaded for an earlier run of the same query
     /// does not continue a later one's offsets.
@@ -516,7 +516,7 @@ extension Sequence where Element: Hashable {
     ///
     /// Needed in more places than it looks, because relinking is **many-to-one**: several
     /// saved recordings can share one market id, which is the id the app keys tracks by
-    /// (`AGENTS.md`, "Track identity is the market id"). So a library page can name the same
+    /// ("Track identity is the market id"). So a library page can name the same
     /// track twice, a queue can hold one track more than once, and every collection built
     /// from track ids has to survive that.
     nonisolated func uniqued() -> [Element] {

@@ -7,8 +7,7 @@ check out beside it and nothing to build first. The app is Swift throughout. Spo
 Soloist plays: the app downloads it and runs it as a child process (`Swiftify/Soloist/`).
 `Swiftify/SwiftLibrespot/` is the Spotify Connect controller. It plays nothing.
 
-[DEVELOPMENT.md](DEVELOPMENT.md) covers building, testing and debugging, and
-[AGENTS.md](AGENTS.md) the conventions the code follows.
+[DEVELOPMENT.md](DEVELOPMENT.md) covers building, testing, debugging and the app's architecture.
 
 ## Before sending a change
 

@@ -43,8 +43,7 @@ struct TrackTableRow: Identifiable {
     ///
     /// **Position wins over uri where the list knows it.** A list can legitimately hold the
     /// same recording twice — an album with a reprise, a playlist a track was added to twice,
-    /// or two catalogue entries that relink to one market id (see AGENTS.md, "Relinking is
-    /// many-to-one") — and matching on uri lights up every one of them. That drew two rows of
+    /// or two catalogue entries that relink to one market id (relinking is many-to-one) — and matching on uri lights up every one of them. That drew two rows of
     /// an eleven-track queue green while only one of them advanced.
     ///
     /// Only the queue names a current row, because only the queue has a current *position*.

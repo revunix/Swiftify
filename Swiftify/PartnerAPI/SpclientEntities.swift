@@ -19,7 +19,7 @@ import Foundation
 /// The conversion still keys on the **requested** id rather than the returned `gid`. They have
 /// always matched in testing, and keying on the request means a day when they stop matching
 /// leaves a track unfilled instead of quietly adding a second entity for the same song.
-/// `AGENTS.md`, "Track identity is the market id", has the rule this serves.
+/// The track identity rule — one identity per track, the market id — is what this serves.
 extension Track {
     /// Nil when the response carries no name — an entity with nothing to render.
     init?(spclient track: SpclientTrack, id: String) {

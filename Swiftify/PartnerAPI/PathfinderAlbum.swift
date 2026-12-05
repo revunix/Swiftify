@@ -84,7 +84,7 @@ nonisolated struct PathfinderAlbumUnion: Decodable, Sendable, PathfinderEntityUn
 ///
 /// Carries `relinkingInformation`, which search does not — so pathfinder *can* expose the
 /// relink relationship on this operation. It is deliberately not decoded: the app keys tracks
-/// by the market id, and the id here already is one (`AGENTS.md`, "Track identity is the market
+/// by the market id, and the id here already is one ("Track identity is the market
 /// id"). Reading it would only invite reintroducing the second identity that rule removed.
 nonisolated struct PathfinderAlbumTrack: Decodable, Sendable {
     let uri: String?

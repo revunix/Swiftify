@@ -113,7 +113,7 @@ final class AuthViewModel {
         errorMessage = nil
 
         // This runs across a browser round-trip that a logout can outlive. A superseded run
-        // must not write (see AGENTS.md): resuming afterwards would sign the app back in and
+        // must not write: resuming afterwards would sign the app back in and
         // rebuild a player for an account that is gone.
         let startedAt = authLifecycle
 
