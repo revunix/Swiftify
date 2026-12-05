@@ -50,6 +50,10 @@ struct LoggedInContentRouterView: View {
             FavoritesListView(filter: favoritesFilter)
                 .navigationTitle("nav.favorites")
 
+        case .stats:
+            StatsView()
+                .navigationTitle("nav.stats")
+
         case .playlists:
             if let playlistId = navigationCoordinator.selectedPlaylistId {
                 PlaylistDetailView(playlistId: playlistId)
@@ -69,8 +73,12 @@ struct LoggedInContentRouterView: View {
             }
 
         case .artists:
-            ArtistsListView()
-                .navigationTitle("nav.artists")
+            // Reached only by opening an artist from an album, a playlist or a track: the
+            // section has no sidebar row of its own.
+            if let artistId = navigationCoordinator.selectedArtistId {
+                ArtistDetailView(artistId: artistId)
+                    .id(artistId)
+            }
 
         case .queue:
             QueueListView()

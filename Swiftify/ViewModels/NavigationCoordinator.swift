@@ -26,6 +26,7 @@ final class NavigationCoordinator {
     /// playlist page is open; the sort menu and the page's list share the rest.
     let playlistControls = PlaylistPageControls()
 
+
     init(store: AppStore) {
         self.store = store
     }
@@ -87,15 +88,6 @@ final class NavigationCoordinator {
     var reopenableSearchQuery: String? {
         guard let query = lastDisplayedSearchQuery, store?.searchResults(for: query) != nil else { return nil }
         return query
-    }
-
-    var needsThreeColumnLayout: Bool {
-        switch current.section {
-        case .artists:
-            true
-        default:
-            false
-        }
     }
 
     var canNavigateBackward: Bool {
@@ -274,12 +266,63 @@ final class NavigationCoordinator {
     /// Goes to a route as a new location, such as the page of a context uri
     /// (`Route(contextUri:)`).
     func navigate(to route: Route) {
+        // A page opened out of the search's results is what the search page remembers, so the
+        // entry is written before the route is swapped — while `current` still says search.
+        let cameFromSearch = current.section == .searchResults
+
         if route != current {
             appendToBack(current)
             current = route
             forward.removeAll()
         }
         noteRouteDisplayed(route)
+
+        if cameFromSearch {
+            rememberSearchResult(route)
+        }
+    }
+
+    /// Writes the page a search result opened into `RecentSearchStore`, from what the store
+    /// already knows about it.
+    private func rememberSearchResult(_ route: Route) {
+        guard let selection = route.selection, let store else { return }
+
+        let entry: RecentSearchStore.Entry? = switch selection {
+        case let .playlist(id):
+            store.playlists[id].map {
+                .init(
+                    id: id,
+                    kind: .playlist,
+                    name: $0.name,
+                    subtitle: $0.ownerName,
+                    imageURL: $0.images.mediumURL,
+                )
+            }
+        case let .album(id):
+            store.albums[id].map {
+                .init(
+                    id: id,
+                    kind: .album,
+                    name: $0.name,
+                    subtitle: $0.artistName,
+                    imageURL: $0.images.mediumURL,
+                )
+            }
+        case let .artist(id):
+            store.artists[id].map {
+                .init(
+                    id: id,
+                    kind: .artist,
+                    name: $0.name,
+                    subtitle: String(localized: "search.scope.artists"),
+                    imageURL: $0.images.mediumURL,
+                )
+            }
+        }
+
+        if let entry {
+            RecentSearchStore.shared.record(entry)
+        }
     }
 
     private func replace(with route: Route) {

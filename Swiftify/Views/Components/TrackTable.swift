@@ -418,6 +418,11 @@ struct RowMenu: View {
                     newPlaylist()
                 }
             }),
+            showPlaylistPicker: Binding(get: { false }, set: {
+                if $0 {
+                    newPlaylist()
+                }
+            }),
         )
     }
 }

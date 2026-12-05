@@ -26,19 +26,25 @@ final class LoggedInSession {
     let deviceService: DeviceService
     let homeService: HomeService
     let searchService: SearchService
+    let lyricsService: LyricsService
+    let statsService: SpotifyStatsService
+    let playHistory: PlayHistoryService
 
     init() {
         let store = AppStore()
+        playHistory = PlayHistoryService()
         self.store = store
         profileService = ProfileService(store: store)
         playlistService = PlaylistService(store: store, profileService: profileService)
         albumService = AlbumService(store: store)
         artistService = ArtistService(store: store)
         trackService = TrackService(store: store)
-        queueService = QueueService(store: store, trackService: trackService)
+        queueService = QueueService(store: store, trackService: trackService, history: playHistory)
         deviceService = DeviceService()
         homeService = HomeService(store: store)
         searchService = SearchService(store: store)
+        lyricsService = LyricsService()
+        statsService = SpotifyStatsService(store: store)
     }
 }
 
@@ -85,5 +91,8 @@ extension View {
             .environment(session.deviceService)
             .environment(session.homeService)
             .environment(session.searchService)
+            .environment(session.lyricsService)
+            .environment(session.statsService)
+            .environment(session.playHistory)
     }
 }

@@ -33,6 +33,9 @@ struct LoggedInView: View {
     /// Set while the field's text is swapped for a role change, so that swap is not treated as
     /// the user clearing a search.
     @State private var isAdoptingSearchField = false
+    /// Where the toolbar's field sits, so the suggestions can hang directly under it.
+    @State private var searchFieldPlacement: SearchFieldPlacement?
+    @State private var suggestionTask: Task<Void, Never>?
 
     /// Preferred sidebar column width. The 2-column and 3-column layouts use two
     /// distinct `NavigationSplitView` instances, so a width dragged in one is lost
@@ -81,9 +84,9 @@ struct LoggedInView: View {
                     LoggedInContentToolbar()
                 }
                 .toolbar {
-                    // An album's or artist's own actions. A playlist's sit beside the history
-                    // buttons; its filter is the window's search field, below.
-                    if navigationCoordinator.needsThreeColumnLayout {
+                    // An artist's own actions. A playlist's sit beside the history buttons; its
+                    // filter is the window's search field, below.
+                    if navigationCoordinator.selectedNavigationItem == .artists {
                         LoggedInDetailToolbar()
                     }
                 }
@@ -98,6 +101,18 @@ struct LoggedInView: View {
                         performSearch()
                     }
                 }
+                // What the field is typed into, hung under the field itself: Spotify's own
+                // results for the words so far, a few of each kind.
+                .overlay(alignment: .topLeading) {
+                    if showsSuggestions, let placement = searchFieldPlacement {
+                        SearchSuggestionsPanel(query: searchText) {
+                            searchText = ""
+                        }
+                        .frame(width: placement.width)
+                        .offset(x: placement.x, y: placement.bottom + 6)
+                        .transition(.opacity)
+                    }
+                }
                 .task {
                     watchPlaylistToolbarOrder()
                     // The toolbar builds its field after the view appears. The playlist controls
@@ -107,6 +122,7 @@ struct LoggedInView: View {
                         try? await Task.sleep(for: .milliseconds(150))
                     }
                     while !Task.isCancelled {
+                        searchFieldPlacement = searchFieldPlacementInContent()
                         bindToolbarSeparatorToSidebar()
                         if searchFieldRole == .playlist {
                             movePlaylistControlsBesideSearch()
@@ -156,9 +172,7 @@ struct LoggedInView: View {
         // background hidden; the page runs under it instead.
         .scrollEdgeEffectHidden(true, for: .top)
         // The page runs under the traffic lights, with no titlebar band of its own.
-        .background(WindowChromeConfigurator())
         .toolbar(removing: .title)
-        .background(windowState.isMiniPlayerMode ? Color(NSColor.windowBackgroundColor) : Color.clear)
         .background(MouseNavigationButtons(coordinator: navigationCoordinator))
         // Inside the environment below, so the modifier reads the services from it.
         .modifier(LoggedInLifecycleModifier())
@@ -188,20 +202,7 @@ struct LoggedInView: View {
     /// is overlaid here too, so it centers over this region (column 2, or columns
     /// 2+3) the way Apple Music does — no sidebar-width math.
     private var contentRegion: some View {
-        Group {
-            if navigationCoordinator.needsThreeColumnLayout {
-                HSplitView {
-                    // clamp(200, 28 %, 300) in the handoff.
-                    contentRouter
-                        .frame(minWidth: 200, idealWidth: 260, maxWidth: 300, maxHeight: .infinity)
-
-                    LoggedInDetailRouterView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                contentRouter
-            }
-        }
+        contentRouter
         // Every pane fills the window's height, whatever it shows. The split view took the
         // height its panes asked for, so a page showing only an error message squeezed the
         // window to its few lines, and the bar below followed it into the window's middle.
@@ -332,7 +333,30 @@ struct LoggedInView: View {
         }
     }
 
+    /// Whether the field's suggestions hang below it: only while Spotify's search is the field's
+    /// job and nothing has been submitted yet.
+    private var showsSuggestions: Bool {
+        searchFieldRole == .spotify
+            && searchText.count >= 2
+            && navigationCoordinator.displayedSearchQuery == nil
+    }
+
+    /// Searches Spotify for what is in the field, once the typing pauses — a request per
+    /// keystroke would be a request per keystroke.
+    private func scheduleSuggestionSearch(_ query: String) {
+        suggestionTask?.cancel()
+        guard query.count >= 2 else { return }
+
+        suggestionTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, searchFieldRole == .spotify else { return }
+            await session.searchService.search(query: query, remember: false)
+        }
+    }
+
     private func handleSearchTextChange(_ newValue: String) {
+        scheduleSuggestionSearch(newValue)
+
         guard newValue.isEmpty else { return }
         session.searchService.clearFailure()
 
@@ -377,35 +401,13 @@ struct LoggedInView: View {
                 await session.homeService.refresh()
             }
 
+        case .stats:
+            {
+                await session.statsService.refresh()
+            }
+
         case .searchResults, .queue, .speakers, .profile, nil:
             nil
-        }
-    }
-}
-
-/// Makes the window's content run under the traffic lights, as Music's does: a transparent
-/// titlebar and a full-size content view. Nothing else about the window changes.
-private struct WindowChromeConfigurator: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            configure(view.window)
-        }
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        DispatchQueue.main.async {
-            configure(view.window)
-        }
-    }
-
-    private func configure(_ window: NSWindow?) {
-        guard let window else { return }
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        if !window.styleMask.contains(.fullSizeContentView) {
-            window.styleMask.insert(.fullSizeContentView)
         }
     }
 }

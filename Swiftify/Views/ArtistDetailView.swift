@@ -16,8 +16,6 @@ struct ArtistDetailView: View {
 
     @State private var isLoadingAlbums = false
     @State private var failure: LoadFailure?
-    /// The group picked, or nil for the first one with releases in it.
-    @State private var pickedGroup: DiscographyGroup?
     @State private var showUnfollowConfirmation = false
 
     /// The artist from the store — the only copy. Whatever a load puts there shows
@@ -57,26 +55,11 @@ struct ArtistDetailView: View {
     }
 
     private func artistContent(_ artist: Artist) -> some View {
-        // Looked up once per redraw, for the picker's default and the grid.
         let releases = store.albums(forArtist: artistId) ?? []
-        let group = pickedGroup ?? DiscographyGroup.allCases.first { group in releases.contains(where: group.contains) } ?? .albums
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header(artist)
-
-                SectionHeader(title: Text("artist.discography")) {
-                    Picker("artist.discography", selection: Binding(get: { group }, set: { pickedGroup = $0 })) {
-                        ForEach(DiscographyGroup.allCases, id: \.self) { group in
-                            Text(group.title).tag(group)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    // Never focused: a focused picker takes the space bar, which plays and pauses.
-                    .focusable(false)
-                    .labelsHidden()
-                    .fixedSize()
-                }
 
                 if isLoadingAlbums {
                     ProgressView("loading.albums")
@@ -84,29 +67,29 @@ struct ArtistDetailView: View {
                         .padding()
                 } else if let failure, releases.isEmpty {
                     InlineLoadError(failure: failure) { await loadArtist() }
+                } else if releases.isEmpty {
+                    Text("artist.discography.empty")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 28)
                 } else {
                     // A failed follow or unfollow over the releases there are.
                     if let failure {
                         InlineLoadError(failure: failure) { await loadArtist() }
                             .padding(.bottom, 8)
                     }
-                    releasesGrid(releases.filter(group.contains))
-                }
-            }
-        }
-    }
 
-    /// The chosen group's releases, or a line saying there are none.
-    @ViewBuilder
-    private func releasesGrid(_ releases: [Album]) -> some View {
-        if releases.isEmpty {
-            Text("artist.discography.empty")
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 28)
-        } else {
-            CardGrid {
-                ForEach(releases) { album in
-                    AlbumCard(album: album, subtitle: album.releaseYear ?? "", size: 150)
+                    // Music's artist page shows a discography as rows rather than a picker: the
+                    // albums, then the singles and EPs, then the compilations, each under its own
+                    // heading and each offering what it has.
+                    ForEach(DiscographyGroup.allCases, id: \.self) { group in
+                        let groupReleases = releases.filter(group.contains)
+                        if !groupReleases.isEmpty {
+                            SectionHeader(Text(group.title))
+                            CardRow(items: groupReleases) { album in
+                                AlbumCard(album: album, subtitle: album.releaseYear ?? "", size: 170)
+                            }
+                        }
+                    }
                 }
             }
         }

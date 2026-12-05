@@ -348,6 +348,20 @@ final class AppStore {
         playlistFolderPaginations[folderUri] = nil
     }
 
+    /// Begins a refresh of the tree without emptying it. The first page of each level replaces
+    /// that level's rows, so what is on screen stays until the answer arrives — emptying it
+    /// dropped the sidebar into its flat fallback for a moment, which lists a folder's contents
+    /// at the root and read as every folder opening at once.
+    func preparePlaylistHierarchyRefresh() {
+        playlistHierarchyPagination.reset()
+        playlistFolderPaginations = [:]
+    }
+
+    /// The same for one folder's contents.
+    func prepareFolderContentsRefresh(_ folderUri: String) {
+        playlistFolderPaginations[folderUri] = nil
+    }
+
     // MARK: - Library Paging
 
     /// Runs one page of a paged library list: hands `load` the offset to ask for, and records

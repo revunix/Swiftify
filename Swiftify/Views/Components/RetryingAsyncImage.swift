@@ -82,7 +82,7 @@ struct RetryingAsyncImage<Content: View>: View {
     private func load() async {
         phase = .empty
         do {
-            debugLog("RetryingAsyncImage", "[GET] \(url.absoluteString)")
+            debugLog("RetryingAsyncImage", "[GET] \(url.absoluteString) (displayScale \(displayScale), screen \(NSScreen.main?.backingScaleFactor ?? 0))")
             let (data, _) = try await URLSession.shared.data(from: url)
             try Task.checkCancellation()
             guard let image = Self.image(from: data, at: displayPoints, scale: displayScale) else {
@@ -107,6 +107,7 @@ struct RetryingAsyncImage<Content: View>: View {
         }
 
         let maxPixels = max(1, Int(ceil(points * scale)))
+        var debugPixels = 0
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
         let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
@@ -114,6 +115,8 @@ struct RetryingAsyncImage<Content: View>: View {
             guard let image = NSImage(data: data) else { return nil }
             return Image(nsImage: image)
         }
+
+        debugPixels = max(width, height)
 
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -130,6 +133,7 @@ struct RetryingAsyncImage<Content: View>: View {
                 height: CGFloat(thumbnail.height) / scale,
             ),
         )
+        debugLog("RetryingAsyncImage", "thumbnail \(debugPixels)px → \(thumbnail.width)px for \(points) pt @\(scale)x (\(maxPixels)px)")
         return Image(nsImage: image)
     }
 
