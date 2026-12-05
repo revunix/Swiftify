@@ -132,6 +132,14 @@ The app uses a normalized state store pattern (similar to Pinia/Redux) for data 
 - ID arrays for ordered collections: `savedTrackIds`, `userPlaylistIds`, `userAlbumIds`, `userArtistIds`
 - Injected via `@Environment(AppStore.self)`
 
+**PlaylistCache** (`Store/PlaylistCache.swift`)
+- The playlists opened on this Mac, their items, and the tracks those items name, in
+  `Application Support/Swiftify/playlist-cache.json`. `PlaylistService` serves a hit before
+  asking Spotify, then checks it behind the page and replaces the rows only if the item uids
+  changed — the uids, not the track ids, since one recording can appear twice
+- Bounded to the 200 most recently used, written on a debounce, and clearable in Settings →
+  General. The entities' `Decodable` conformance exists for this document
+
 **PlayerModel** (`Store/PlayerModel.swift`)
 - What the UI shows of the player: the connection, the Connect devices and the active one,
   and the playback state and the queue with its context, mirrored from the cluster for

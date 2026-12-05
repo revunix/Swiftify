@@ -2,8 +2,13 @@
 //  PlaylistOrderStore.swift
 //  Swiftify
 //
-//  The order the user dragged their playlists and folders into, kept on this Mac: Spotify's
-//  library query has no move of its own, so a refresh would otherwise put its order back.
+//  The order a drag put the sidebar's playlists in, held only until Spotify has it.
+//
+//  The library's rootlist is Spotify's own order, and a move is written to it as it happens —
+//  so this is not where the order lives. It holds the one move in flight: the list redraws
+//  under the pointer at once, and the order Spotify answers replaces it when the write lands
+//  (`PlaylistService.applyOrder`). A failed write drops the overlay too, which puts the rows
+//  back where the account has them.
 //
 
 import SwiftUI
@@ -13,52 +18,64 @@ import SwiftUI
 final class PlaylistOrderStore {
     static let shared = PlaylistOrderStore()
 
-    private static let defaultsKey = "playlistRowOrder"
-    private static let assignmentsKey = "playlistFolderAssignments"
+    private static let pinsKey = "playlistPins"
 
-    /// The folder a playlist was moved into, by playlist id: `""` is the library root. Kept here
-    /// because Spotify's library query has no move between folders either.
-    private(set) var assignments: [String: String]
+    /// The playlists pinned into the sidebar's Library section, in the order they were pinned.
+    /// Local like the order: no query this app speaks carries Spotify's own sidebar pin.
+    private(set) var pins: [String]
 
-    /// `PlaylistLibraryRow.id`s per parent: `""` for the library root, a folder uri for its
-    /// contents. Folders are rows too, so they take a place like a playlist.
+    /// The row ids a level of the tree was dragged into, by parent: `""` for the library root,
+    /// a folder uri for its contents. Not persisted — it describes one move, not a preference.
     private(set) var orders: [String: [String]]
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        orders = defaults.dictionary(forKey: Self.defaultsKey) as? [String: [String]] ?? [:]
-        assignments = defaults.dictionary(forKey: Self.assignmentsKey) as? [String: String] ?? [:]
+        pins = defaults.array(forKey: Self.pinsKey) as? [String] ?? []
+        orders = [:]
     }
 
-    /// Moves a playlist into a folder — nil for the library root — for this Mac. The change is
-    /// local: Spotify's `libraryV3` cannot move a playlist between folders.
-    func assign(_ playlistId: String, to parent: String?) {
-        assignments[playlistId] = parent ?? ""
-        defaults.set(assignments, forKey: Self.assignmentsKey)
+    /// Whether the sidebar lists it under the Library.
+    func isPinned(_ playlistId: String) -> Bool {
+        pins.contains(playlistId)
     }
 
-    /// The rows this level shows, with playlists moved elsewhere taken out and the ones moved
-    /// here added, before the user's own order is applied.
-    func shownRows(
-        _ rows: [PlaylistLibraryRow],
-        parent: String?,
-        playlistIds: [String],
-    ) -> [PlaylistLibraryRow] {
-        let key = parent ?? ""
-        let present = Set(rows.map(\.id))
+    /// Pins a playlist into the Library section, or takes it out. Pinned rows keep the order they
+    /// were pinned in, which a set could not.
+    func togglePin(_ playlistId: String) {
+        if let index = pins.firstIndex(of: playlistId) {
+            pins.remove(at: index)
+        } else {
+            pins.append(playlistId)
+        }
+        defaults.set(pins, forKey: Self.pinsKey)
+    }
 
-        var shown = rows.filter { row in
-            guard case let .playlist(id) = row else { return true }
-            guard let assigned = assignments[id] else { return true }
-            return assigned == key
+    /// Puts pinned playlists in the order a drag left them. The pins are the library's own list,
+    /// in the order they were pinned, and this is what a drag rewrites.
+    func movePins(from source: IndexSet, to destination: Int) {
+        var ids = pins
+        let moving = source.sorted().map { ids[$0] }
+        for index in source.sorted(by: >) {
+            ids.remove(at: index)
         }
 
-        for id in playlistIds where assignments[id] == key && !present.contains("playlist:\(id)") {
-            shown.append(.playlist(id))
-        }
+        // The destination counts the rows as they stood, the dragged ones included.
+        let landing = destination - source.filter { $0 < destination }.count
+        ids.insert(contentsOf: moving, at: min(max(landing, 0), ids.count))
 
-        return ordered(shown, parent: parent)
+        pins = ids
+        defaults.set(pins, forKey: Self.pinsKey)
+    }
+
+    /// Puts the dragged row where another row of the same parent stands — **onto** a row rather
+    /// than between two of them, because a `List`'s own insert handler stops firing after the
+    /// order it reports has been rewritten once. A row dragged in from another folder names a row
+    /// this parent does not hold, and is left alone.
+    func move(_ rowId: String, before row: PlaylistLibraryRow, among rows: [PlaylistLibraryRow], parent: String?) {
+        guard let index = ordered(rows, parent: parent).firstIndex(where: { $0.id == row.id }) else { return }
+        insert(rowId, at: index, into: rows, parent: parent)
     }
 
     /// `rows` in the order they were dragged into; what has no place yet keeps the order Spotify
@@ -98,6 +115,15 @@ final class PlaylistOrderStore {
         ids.insert(rowId, at: min(max(to, 0), ids.count))
 
         orders[key] = ids
-        defaults.set(orders, forKey: Self.defaultsKey)
+    }
+
+    /// Spotify's order stands again: the overlays are what drags looked like before the writes.
+    func clearOrders() {
+        orders = [:]
+    }
+
+    /// Spotify's order stands again: the overlay is what a drag looked like before the write.
+    func clearOrder(parent: String?) {
+        orders[parent ?? ""] = nil
     }
 }

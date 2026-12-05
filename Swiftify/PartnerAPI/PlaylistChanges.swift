@@ -77,21 +77,38 @@ nonisolated struct PlaylistOp: Encodable, Sendable {
         var itemsAsKey = true
     }
 
+    /// `Mov`: moves a run of entries to another place in the same list.
+    ///
+    /// **By index, which is what the web player sends.** `playlist4_external` also takes `items`
+    /// with `addBeforeItem`/`addAfterItem` anchors, and the community clients that move a playlist
+    /// into a folder use those — but an anchored move against the rootlist was answered `200` and
+    /// changed nothing here, while the index form is the one captured from the client Spotify
+    /// serves (`{"fromIndex":5,"length":1,"toIndex":0}`). The indices are read from the rootlist
+    /// just before the write, never guessed.
+    struct ItemMovement: Encodable, Sendable {
+        var fromIndex: Int
+        var length: Int
+        var toIndex: Int
+    }
+
     var kind: String
     var updateListAttributes: AttributeUpdate?
     var add: ItemAddition?
     var rem: ItemRemoval?
+    var mov: ItemMovement?
 
     private init(
         kind: String,
         updateListAttributes: AttributeUpdate? = nil,
         add: ItemAddition? = nil,
         rem: ItemRemoval? = nil,
+        mov: ItemMovement? = nil,
     ) {
         self.kind = kind
         self.updateListAttributes = updateListAttributes
         self.add = add
         self.rem = rem
+        self.mov = mov
     }
 
     static func attributes(name: String?, description: String?) -> PlaylistOp {
@@ -127,6 +144,15 @@ nonisolated struct PlaylistOp: Encodable, Sendable {
     static func remove(uris: [String]) -> PlaylistOp {
         PlaylistOp(kind: "REM", rem: ItemRemoval(items: uris.map { Item(uri: $0) }))
     }
+
+    /// Moves `length` entries from one index to another. `toIndex` is the place the entry takes
+    /// in the list it is removed from first, which is how the web player's own reorder reads.
+    static func move(fromIndex: Int, length: Int = 1, toIndex: Int) -> PlaylistOp {
+        PlaylistOp(
+            kind: "MOV",
+            mov: ItemMovement(fromIndex: fromIndex, length: length, toIndex: toIndex),
+        )
+    }
 }
 
 /// `ListChanges`: the body every write to an *existing* list takes, whether that list is a
@@ -151,6 +177,11 @@ nonisolated struct PlaylistListChanges: Encodable, Sendable {
 
     var deltas: [Delta]
 
+    /// The revision the change is based on. A move's indices are positions in a list, and the
+    /// service wants to know which state of it they describe — the web player reads it with the
+    /// list and sends it back with every reorder.
+    var baseRevision: String?
+
     /// What the change reports itself as having come from.
     ///
     /// `SourceInfo.Client` also defines `CLIENT`, which is arguably what a desktop app is. The
@@ -160,8 +191,9 @@ nonisolated struct PlaylistListChanges: Encodable, Sendable {
     /// improvement on one that has.
     static let client = "WEBPLAYER"
 
-    init(_ ops: PlaylistOp...) {
+    init(_ ops: PlaylistOp..., baseRevision: String? = nil) {
         deltas = [Delta(ops: ops, info: Info(source: Source(client: Self.client)))]
+        self.baseRevision = baseRevision
     }
 }
 
@@ -185,4 +217,41 @@ nonisolated struct PlaylistCreation: Encodable, Sendable {
 /// this app does not otherwise participate in.
 nonisolated struct PlaylistCreationReply: Decodable, Sendable {
     let uri: String
+}
+
+/// The library's rootlist, as `GET playlist/v2/user/{username}/rootlist` answers it.
+///
+/// **Folders are in the rootlist as entries of their own**, which is why this is read rather
+/// than composed: a folder is `spotify:start-group:<hash>:<name>` … `spotify:end-group:<hash>`,
+/// while `libraryV3` names the same folder `spotify:user:<user>:folder:<hash>`. A move that
+/// targets a folder needs the group's own entry text, name and all, and nothing in the app can
+/// spell that.
+nonisolated struct Rootlist: Decodable, Sendable {
+    struct Contents: Decodable, Sendable {
+        struct Entry: Decodable, Sendable {
+            let uri: String
+        }
+
+        let items: [Entry]?
+    }
+
+    let revision: String?
+    let length: Int?
+    let contents: Contents?
+
+    /// The entries in Spotify's own order: playlists, folders, and the group markers around a
+    /// folder's contents.
+    var uris: [String] {
+        (contents?.items ?? []).map(\.uri)
+    }
+
+    /// The entry a `libraryV3` folder uri stands for, found by the hash both carry.
+    ///
+    /// `spotify:user:<user>:folder:<hash>` and `spotify:start-group:<hash>:<name>` are the same
+    /// folder under two names; the hash is the part that matches, and the name after it is why
+    /// the uri cannot be built from the other.
+    func folderAnchor(forFolderUri folderUri: String) -> String? {
+        guard let hash = folderUri.split(separator: ":").last else { return nil }
+        return uris.first { $0.hasPrefix("spotify:start-group:\(hash)") }
+    }
 }

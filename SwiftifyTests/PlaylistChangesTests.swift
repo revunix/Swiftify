@@ -68,6 +68,18 @@ struct PlaylistChangeBodyTests {
     /// The instant in the follow fixture: 1786645835061 milliseconds after the epoch.
     static let followedAt = Date(timeIntervalSince1970: 1_786_645_835.061)
 
+    /// `POST /playlist/v2/user/{username}/rootlist/changes` — a move, in the form the web player
+    /// reorders with: the entry's index, how many move, and the place they land at.
+    static let rootlistMove = """
+    {"deltas":[{"ops":[{"kind":"MOV","mov":{"fromIndex":5,"length":1,"toIndex":0}}],\
+    "info":{"source":{"client":"WEBPLAYER"}}}]}
+    """
+
+    static let rootlistMoveDown = """
+    {"deltas":[{"ops":[{"kind":"MOV","mov":{"fromIndex":2,"length":1,"toIndex":7}}],\
+    "info":{"source":{"client":"WEBPLAYER"}}}]}
+    """
+
     @Test func `creating sends what the web client sends`() throws {
         let encoded = try JSONEncoder().encode(PlaylistCreation(name: "Meine Playlist Nr. 37"))
 
@@ -112,6 +124,40 @@ struct PlaylistChangeBodyTests {
         let encoded = try JSONEncoder().encode(PlaylistListChanges(.removePicture))
 
         try expectMatch(encoded, Self.webClientRemoveCover)
+    }
+
+    /// A move names the entry by its place, and how many entries go with it.
+    @Test func `a move takes one entry to another place`() throws {
+        let encoded = try JSONEncoder().encode(
+            PlaylistListChanges(.move(fromIndex: 5, toIndex: 0)),
+        )
+
+        try expectMatch(encoded, Self.rootlistMove)
+    }
+
+    @Test func `a move down the list carries the place it lands at`() throws {
+        let encoded = try JSONEncoder().encode(
+            PlaylistListChanges(.move(fromIndex: 2, toIndex: 7)),
+        )
+
+        try expectMatch(encoded, Self.rootlistMoveDown)
+    }
+
+    /// Where a folder's start marker is read rather than composed: the rootlist's entry carries
+    /// the folder's name after its hash, while `libraryV3` names the folder by hash alone.
+    @Test func `a folder uri finds the rootlist entry the rootlist actually holds`() throws {
+        let json = Data("""
+        {"revision":"AAAA","length":3,"contents":{"items":[
+          {"uri":"spotify:playlist:x"},
+          {"uri":"spotify:start-group:abc:Mine"},
+          {"uri":"spotify:end-group:abc"}
+        ]}}
+        """.utf8)
+
+        let rootlist = try JSONDecoder().decode(Rootlist.self, from: json)
+
+        #expect(rootlist.folderAnchor(forFolderUri: "spotify:user:u:folder:abc") == "spotify:start-group:abc:Mine")
+        #expect(rootlist.folderAnchor(forFolderUri: "spotify:user:u:folder:def") == nil)
     }
 
     /// The partial-state rule, which is the one that would cost a user their words: renaming a

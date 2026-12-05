@@ -54,6 +54,7 @@ private func makeService(_ calls: Calls) -> (PlaylistService, AppStore) {
         store: store,
         partnerAPI: partnerAPI(transport: { _ in calls.profile() }),
         spclientAPI: spclientAPI(transport: { calls.rootlist($0) }),
+        cache: PlaylistCache(fileURL: nil),
     )
     return (service, store)
 }
@@ -105,7 +106,11 @@ struct PlaylistAddReconciliationTests {
     /// service has never heard of.
     @Test func `an add whose refresh fails leaves the contents reloadable`() async throws {
         let store = seededStore()
-        let service = PlaylistService(store: store, partnerAPI: api(reloadStatus: 500))
+        let service = PlaylistService(
+            store: store,
+            partnerAPI: api(reloadStatus: 500),
+            cache: PlaylistCache(fileURL: nil),
+        )
 
         await #expect(throws: (any Error).self) {
             try await service.addTracksToPlaylist(playlistId: "p1", trackIds: ["t2"])
@@ -125,7 +130,11 @@ struct PlaylistAddReconciliationTests {
     /// not reload on its own, so the tracks the user had just added would simply vanish.
     @Test func `a stale playlist keeps its rows through a summary refresh`() async throws {
         let store = seededStore()
-        let service = PlaylistService(store: store, partnerAPI: api(reloadStatus: 500))
+        let service = PlaylistService(
+            store: store,
+            partnerAPI: api(reloadStatus: 500),
+            cache: PlaylistCache(fileURL: nil),
+        )
 
         await #expect(throws: (any Error).self) {
             try await service.addTracksToPlaylist(playlistId: "p1", trackIds: ["t2"])
@@ -188,6 +197,7 @@ struct PlaylistAddReconciliationTests {
                     httpResponse(200),
                 )
             }),
+            cache: PlaylistCache(fileURL: nil),
         )
 
         await #expect(throws: CancellationError.self) {
@@ -207,7 +217,11 @@ struct PlaylistAddReconciliationTests {
     /// can be the run that ends up owning a playlist an add left placeholders in.
     @Test func `a move whose refresh fails also leaves the contents reloadable`() async throws {
         let store = seededStore()
-        let service = PlaylistService(store: store, partnerAPI: api(reloadStatus: 500, mutation: "moveItemsInPlaylist"))
+        let service = PlaylistService(
+            store: store,
+            partnerAPI: api(reloadStatus: 500, mutation: "moveItemsInPlaylist"),
+            cache: PlaylistCache(fileURL: nil),
+        )
 
         await #expect(throws: (any Error).self) {
             try await service.movePlaylistItem(playlistId: "p1", uid: "aaaa1111", beforeUid: nil)
@@ -240,6 +254,7 @@ struct PlaylistAddReconciliationTests {
                     : reload
                 return (payload, httpResponse(200))
             }),
+            cache: PlaylistCache(fileURL: nil),
         )
 
         try await service.addTracksToPlaylist(playlistId: "p1", trackIds: ["t2"])
@@ -428,5 +443,113 @@ struct ProfileServiceTests {
         try await service.reload()
 
         #expect(calls.profileRequests == 2)
+    }
+}
+
+/// The moves a drag makes: they are writes against the rootlist, which is the order every client
+/// shows, so what they anchor on is the whole of their correctness.
+@MainActor
+struct PlaylistMoveTests {
+    /// Answers the rootlist read, and keeps the bodies of the writes.
+    private final class Rootlist: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var reads = 0
+        private(set) var writes: [String] = []
+        private let readBody: String
+
+        init(readBody: String = "{}") {
+            self.readBody = readBody
+        }
+
+        func read(_ request: URLRequest) -> (Data, URLResponse) {
+            lock.withLock {
+                reads += 1
+                return (Data(readBody.utf8), httpResponse(200, url: request.url!))
+            }
+        }
+
+        func write(_ request: URLRequest) -> (Data, URLResponse) {
+            lock.withLock {
+                writes.append(request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "")
+                return (Data("{}".utf8), httpResponse(200, url: request.url!))
+            }
+        }
+    }
+
+    private func makeService(_ rootlist: Rootlist, _ store: AppStore) throws -> PlaylistService {
+        let decoded = try JSONDecoder().decode(PathfinderProfileResponse.self, from: profileJSON)
+        try store.setUserProfile(UserProfile(pathfinder: #require(decoded.profile)))
+
+        return PlaylistService(
+            store: store,
+            partnerAPI: partnerAPI(transport: { _ in (profileJSON, httpResponse(200)) }),
+            spclientAPI: spclientAPI(transport: { request in
+                request.httpMethod == "GET" ? rootlist.read(request) : rootlist.write(request)
+            }),
+            cache: PlaylistCache(fileURL: nil),
+        )
+    }
+
+    /// The index form: the place the entry lands at is worked out from the order Spotify holds,
+    /// folder markers included, so a move cannot be written against a stale position.
+    @Test func `a row dropped onto another is moved in front of it`() async throws {
+        let rootlist = Rootlist(readBody: """
+        {"contents":{"items":[
+          {"uri":"spotify:playlist:a"},
+          {"uri":"spotify:playlist:b"},
+          {"uri":"spotify:playlist:c"}
+        ]}}
+        """)
+        let service = try makeService(rootlist, AppStore())
+
+        try await service.movePlaylist("c", before: .playlist("a"))
+
+        let body = try #require(rootlist.writes.first)
+        #expect(body.contains("\"MOV\""))
+        #expect(body.contains("\"fromIndex\":2"))
+        #expect(body.contains("\"toIndex\":0"))
+        #expect(rootlist.reads >= 1)
+    }
+
+    /// A folder is a group in the rootlist, so its contents sit after the group's own entry —
+    /// which is where a playlist put at the top of the folder goes: after the start marker.
+    @Test func `a move into a folder follows the folder's own start marker`() async throws {
+        let rootlist = Rootlist(readBody: """
+        {"contents":{"items":[
+          {"uri":"spotify:playlist:a"},
+          {"uri":"spotify:playlist:x"},
+          {"uri":"spotify:start-group:abc:Mine"},
+          {"uri":"spotify:playlist:b"},
+          {"uri":"spotify:end-group:abc"}
+        ]}}
+        """)
+        let service = try makeService(rootlist, AppStore())
+
+        try await service.movePlaylist(
+            "a",
+            into: PlaylistFolder(uri: "spotify:user:u:folder:abc", name: "Mine", childCount: nil),
+        )
+
+        let body = try #require(rootlist.writes.first)
+        #expect(body.contains("\"fromIndex\":0"))
+        #expect(body.contains("\"toIndex\":2"))
+        #expect(rootlist.reads >= 1)
+    }
+
+    /// The two libraries can disagree — a folder the tree read before another client removed it.
+    /// That is a failure to report, not a write against a marker that is not there.
+    @Test func `a folder Spotify does not hold is not moved`() async throws {
+        let rootlist = Rootlist(readBody: """
+        {"contents":{"items":[{"uri":"spotify:playlist:a"}]}}
+        """)
+        let service = try makeService(rootlist, AppStore())
+
+        await #expect(throws: PlaylistOrderError.self) {
+            try await service.movePlaylist(
+                "a",
+                into: PlaylistFolder(uri: "spotify:user:u:folder:abc", name: "Mine", childCount: nil),
+            )
+        }
+        #expect(rootlist.writes.isEmpty)
     }
 }
