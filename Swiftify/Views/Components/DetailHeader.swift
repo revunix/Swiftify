@@ -62,12 +62,11 @@ struct DetailHeader<Art: View, Metadata: View, Actions: View>: View {
     }
 }
 
-/// Music's action row: a dark round Shuffle, a white Play pill and the page's own round buttons.
+/// Music's action row, in the app's glass: a round Shuffle, a glass Play pill and the page's own
+/// round buttons.
 struct PlayAndShuffleButtons: View {
     let play: () -> Void
     var shuffle: (() -> Void)?
-
-    @Environment(\.colorScheme) private var colorScheme
 
     private static let circleSize: CGFloat = 48
 
@@ -77,7 +76,8 @@ struct PlayAndShuffleButtons: View {
                 Image(systemName: "shuffle")
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: Self.circleSize, height: Self.circleSize)
-                    .background(Color.primary.opacity(0.10), in: .circle)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .contentShape(.circle)
             }
             .buttonStyle(.plain)
             .help("detail.shuffle")
@@ -91,12 +91,11 @@ struct PlayAndShuffleButtons: View {
                 Text("detail.play")
                     .font(.headline)
             }
-            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
             .padding(.horizontal, 24)
             .frame(height: Self.circleSize)
-            .background(colorScheme == .dark ? Color.white : Color.black, in: .capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.capsule)
         .help("detail.play")
     }
 }
@@ -115,7 +114,8 @@ struct LibraryToggleButton: View {
             Image(systemName: isOn ? "checkmark" : "arrow.down")
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 48, height: 48)
-                .background(Color.primary.opacity(0.10), in: .circle)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .help(isOn ? onTitle : offTitle)

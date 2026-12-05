@@ -12,16 +12,22 @@ struct ContentView: View {
     @Environment(AuthViewModel.self) private var viewModel
 
     var body: some View {
-        if viewModel.isLoading {
-            ProgressView(String(localized: "auth.loading"))
-                .frame(minWidth: 500, minHeight: 400)
-        } else if viewModel.isSignedIn, let session = viewModel.sessions.current {
-            // Started as the account signed in (`AuthViewModel.startSession`); read here only.
-            LoggedInView(session: session, onLogout: { Task { await viewModel.logout() } })
-        } else {
-            loginView
-                .frame(minWidth: 500, minHeight: 400)
+        Group {
+            if viewModel.isLoading {
+                ProgressView(String(localized: "auth.loading"))
+                    .frame(minWidth: 500, minHeight: 400)
+            } else if viewModel.isSignedIn, let session = viewModel.sessions.current {
+                // Started as the account signed in (`AuthViewModel.startSession`); read here only.
+                LoggedInView(session: session, onLogout: { Task { await viewModel.logout() } })
+            } else {
+                loginView
+                    .frame(minWidth: 500, minHeight: 400)
+            }
         }
+        // One glass beneath every state of the window, and the chrome that lets it show: the
+        // login screen is the same surface as the app it opens into.
+        .background { WindowGlassBackground() }
+        .background { WindowChromeConfigurator() }
     }
 
     /// The whole login: one authorization, which signs the user in *and* makes this Mac a
@@ -72,7 +78,7 @@ struct ContentView: View {
                 }
                 .frame(minWidth: 200)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
 
             if let error = viewModel.errorMessage {
                 Text(error)
@@ -80,6 +86,8 @@ struct ContentView: View {
                     .font(.caption)
             }
         }
+        .padding(40)
+        .glassCard(cornerRadius: 24)
         .padding(40)
     }
 }

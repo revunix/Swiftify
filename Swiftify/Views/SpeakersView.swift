@@ -2,7 +2,7 @@
 //  SpeakersView.swift
 //  Swiftify
 //
-//  View for selecting the Spotify Connect device that plays
+//  "Playing On": the Connect devices playback can move to, as cards
 //
 
 import SwiftUI
@@ -13,63 +13,100 @@ struct SpeakersView: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage(SoloistEngine.setUpKey) private var soloistIsSetUp = false
 
+    /// Wide enough for a device's name and its volume without wrapping.
+    private static let cardMinimum: CGFloat = 320
+
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 if player.devices.isEmpty {
                     ContentUnavailableView {
                         Label("speakers.empty", systemImage: "hifispeaker.slash")
                     } description: {
                         Text("speakers.empty_hint")
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
                 } else {
-                    let thisMacId = player.thisMacDeviceId
-                    ForEach(player.devices) { device in
-                        SpeakerRow(device: device, isThisMac: device.id == thisMacId)
-                    }
-                }
+                    SectionHeader(Text("speakers.spotify_connect"))
 
-                // Soloist is what this Mac plays with, so without it this Mac is absent from
-                // the list above: the session's own device registers hidden. That absence is
-                // the indicator; this row is the way to Settings, where it is set up.
-                if !soloistIsSetUp {
-                    Button {
-                        openSettings()
-                    } label: {
-                        HStack {
-                            Image(systemName: "laptopcomputer.slash")
-                                .foregroundStyle(.secondary)
-                            Text("speakers.set_up_soloist")
-                            Spacer()
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: Self.cardMinimum), spacing: 16, alignment: .top)],
+                        spacing: 16,
+                    ) {
+                        ForEach(player.devices) { device in
+                            DeviceCard(device: device, isThisMac: device.id == player.thisMacDeviceId)
                         }
-                        .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
-                }
-            } header: {
-                Text("speakers.spotify_connect")
-            } footer: {
-                Text("speakers.spotify_connect_hint")
-            }
+                    .padding(.horizontal, 28)
 
-            ConnectionSection {
-                // Reconnecting re-registers our device, which changes the cluster
-                // and pushes a fresh device list back on its own.
-                await playbackViewModel.forceReinitialize()
+                    Text("speakers.spotify_connect_hint")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 10)
+                }
+
+                if !soloistIsSetUp {
+                    soloistCard
+                        .padding(.horizontal, 28)
+                        .padding(.top, 18)
+                }
+
+                SectionHeader(Text("speakers.spotify_connection"))
+                ConnectionCard {
+                    await playbackViewModel.forceReinitialize()
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 24)
             }
         }
-        .formStyle(.grouped)
         .playerBarClearance()
+    }
+
+    /// Soloist is what this Mac plays with, so without it this Mac is absent from the cards
+    /// above — the absence is the indicator, and this is the way to where it is set up.
+    private var soloistCard: some View {
+        Button {
+            openSettings()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "laptopcomputer.slash")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("speakers.set_up_soloist")
+                        .font(.headline)
+                    Text("speakers.soloist_hint")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(16)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .glassCard(cornerRadius: 14)
     }
 }
 
-/// A Connect device: its symbol on a tile, accent while it plays, its name over its type, and a
-/// tick. A click moves playback to it. The active one has its volume under it.
-struct SpeakerRow: View {
+/// A Connect device as a card: its symbol, its name over its type, a tick while it plays, and its
+/// volume once it does. A click moves playback to it.
+struct DeviceCard: View {
     let device: Device
     let isThisMac: Bool
+
     @Environment(DeviceService.self) private var deviceService
     @Environment(PlaybackViewModel.self) private var playbackViewModel
+    @Environment(\.appAccent) private var accent
 
     /// "This Mac" for this Mac, the device's type otherwise.
     private var typeName: String {
@@ -79,7 +116,7 @@ struct SpeakerRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Button {
                 Task {
                     _ = await deviceService.transferPlayback(to: device)
@@ -87,16 +124,18 @@ struct SpeakerRow: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: deviceService.deviceIcon(for: device.type))
-                        .font(.system(size: 15))
+                        .font(.system(size: 20))
                         .foregroundStyle(device.isActive ? Color.white : Color.primary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 44, height: 44)
                         .background(
                             device.isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary),
-                            in: .rect(cornerRadius: 7),
+                            in: .rect(cornerRadius: 10),
                         )
 
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(device.name)
+                            .font(.headline)
+                            .lineLimit(1)
                         Group {
                             if device.isActive {
                                 Text("speakers.type_active \(typeName)")
@@ -104,14 +143,16 @@ struct SpeakerRow: View {
                                 Text(verbatim: typeName)
                             }
                         }
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     }
 
                     Spacer()
 
                     if device.isActive {
-                        Image(systemName: "checkmark")
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title3)
                             .foregroundStyle(.tint)
                     }
                 }
@@ -119,12 +160,18 @@ struct SpeakerRow: View {
             }
             .buttonStyle(.plain)
             .disabled(device.isRestricted)
-            .opacity(device.isRestricted ? 0.5 : 1.0)
 
             if device.isActive {
                 volume
             }
         }
+        .padding(16)
+        .glassCard(cornerRadius: 14, tint: device.isActive ? accent.opacity(0.18) : nil)
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(device.isActive ? AnyShapeStyle(.tint.opacity(0.45)) : AnyShapeStyle(.clear))
+        }
+        .opacity(device.isRestricted ? 0.5 : 1)
     }
 
     /// The active device's volume: `PlaybackViewModel.sliderVolume`, greyed where the device
@@ -152,7 +199,6 @@ struct SpeakerRow: View {
         }
         .labelsHidden()
         .controlSize(.small)
-        .padding(.leading, 40)
         .disabled(playbackViewModel.sliderRefused)
         .help(playbackViewModel.sliderRefused ? Text("volume.device_controls_itself \(device.name)") : Text("volume.title"))
     }

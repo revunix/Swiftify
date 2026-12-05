@@ -46,13 +46,24 @@ struct TrackListRowView: View {
     @Environment(AppStore.self) private var store
     @Environment(TrackService.self) private var trackService
     @Environment(PlaybackViewModel.self) private var playbackViewModel
+    @Environment(\.appAccent) private var accent
 
     @State private var isHovering = false
 
     private static let artworkShape = AnyShape(.rect(cornerRadius: 4))
 
+    /// Compared by uri, as the search's rows do: the id the player reports and the id a row was
+    /// built from can be two market ids for one recording, and then a row said "not playing"
+    /// while the song in it was — the band appeared for some tracks and not others.
+    /// Either identity the player reports, matched against either the row's: the queue names
+    /// the playing track by uri, and a row built from a market id and one built from the
+    /// original id are the same song. Asking for both is what keeps a row from saying "not
+    /// playing" while its song plays.
     private var isPlaying: Bool {
-        playbackViewModel.currentTrackId == row.track.id
+        if let uri = playbackViewModel.currentTrackUri, uri == row.track.uri {
+            return true
+        }
+        return playbackViewModel.currentTrackId == row.track.id
     }
 
     /// The line under the title: the album and its year in a playlist, whatever the page asks for,
@@ -68,9 +79,11 @@ struct TrackListRowView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if isSelected {
-                // Music's chosen row is a rounded bar inset from the row's own content.
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.accentColor)
+                // Music's chosen row is a rounded bar inset from the row's own content, in the
+                // app's glass with the accent breathed into it.
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                shape
+                    .glassEffect(.regular.tint(accent), in: shape)
                     .padding(.horizontal, TrackColumns.horizontalPadding - 12)
             } else if isHovering {
                 Rectangle()
@@ -115,7 +128,9 @@ struct TrackListRowView: View {
                             Text(row.track.name)
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(
-                                    isSelected ? Color.white : (isPlaying ? Color.accentColor : Color.primary),
+                                    isSelected
+                                        ? AnyShapeStyle(Color.white)
+                                        : (isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary)),
                                 )
                                 .lineLimit(1)
 
@@ -123,7 +138,7 @@ struct TrackListRowView: View {
                                 Image(systemName: "waveform")
                                     .font(.caption)
                                     .symbolEffect(.variableColor.iterative, isActive: playbackViewModel.isPlaying)
-                                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.white) : AnyShapeStyle(.tint))
                             }
                         }
                         if !subtitleText.isEmpty {
@@ -184,6 +199,17 @@ struct TrackListRowView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: TrackColumns.rowHeight)
+        // The playing row is a band of the accent, as the search's rows draw it: the waveform
+        // and the coloured title say which song is on, and the band says which row it is.
+        .background {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(
+                    isPlaying && !isSelected
+                        ? AnyShapeStyle(.tint.opacity(0.12))
+                        : AnyShapeStyle(Color.clear),
+                )
+                .padding(.horizontal, TrackColumns.horizontalPadding - 6)
+        }
         .overlay(alignment: .bottom) {
             // Music's rows are divided by a hairline that starts with the row's own margin.
             Rectangle()
@@ -206,6 +232,20 @@ struct TrackListRowView: View {
             )
         }
         .opacity(row.track.isPlayable ? 1 : 0.5)
+        // Temporary: one line for a row whose song is the one playing but whose identities do
+        // not meet, which is the case that leaves a row unmarked.
+        .task(id: playbackViewModel.currentTrackUri) {
+            guard let playing = playbackViewModel.currentTrack,
+                  !isPlaying,
+                  playing.name.localizedStandardCompare(row.track.name) == .orderedSame
+            else { return }
+
+            debugLog(
+                "TrackRow",
+                "unmarked \(row.track.name): row uri \(row.track.uri) id \(row.track.id) — "
+                    + "player uri \(playbackViewModel.currentTrackUri ?? "nil") id \(playbackViewModel.currentTrackId ?? "nil")",
+            )
+        }
         .help(ifAny: row.track.unplayableMessage)
     }
 }

@@ -42,16 +42,40 @@
 "table.song" = "Titre";
 "table.artist" = "Artiste";
 "table.time" = "Durée";
+"search.for_query %@" = "Rechercher « %@ »";
 "search.recent" = "Recherches récentes";
-"search.recent_footer" = "Conservées sur ce Mac uniquement.";
-"search.remove_recent" = "Supprimer";
 "search.clear_recent" = "Effacer l'historique";
 "search.no_recent" = "Aucune recherche récente";
 "search.no_recent_description" = "Recherchez des titres, artistes, albums et playlists.";
 "nav.favorites" = "Titres likés";
+"nav.dj" = "DJ";
+"stats.via" = "Depuis ton compte Spotify";
+"stats.weeks" = "Semaines passées";
+"stats.week.plays" = "%lld écoutes";
+"stats.week.top" = "Top cette semaine";
+"stats.month.label" = "min · dans cette app";
+"stats.top_artists" = "Artistes les plus écoutés";
+"stats.top_tracks" = "Titres les plus écoutés";
+"stats.top_albums" = "Albums les plus écoutés";
+"stats.album.tracks" = "%lld titres";
+"stats.empty" = "Rien d’écouté pour l’instant";
+"stats.failed.title" = "Spotify ne répond pas";
+"stats.probe.open" = "Stats Spotify (test)";
+"stats.probe.title" = "Stats Spotify (test)";
+"stats.probe.description" = "Interroge le service de statistiques qu’appelle l’application mobile officielle, avec les requêtes que l’app construit — des corps protobuf et son propre fuseau horaire. 16 : le compte n’a pas le droit, 12 : la route n’existe pas, 503 : le client est refusé.";
+"stats.probe.identity" = "Identité";
+"stats.probe.run" = "Lancer";
+"stats.probe.run_all" = "Tout lancer";
+"stats.probe.bytes %lld" = "%lld octets";
+"sidebar.pin" = "Épingler";
+"sidebar.unpin" = "Détacher";
+"nav.stats" = "Statistiques";
+"player.dj_speaking" = "Le DJ parle";
 "nav.playlists" = "Playlists";
 "nav.albums" = "Albums";
 "nav.artists" = "Artistes";
+"shelf.backward" = "Précédent";
+"shelf.forward" = "Suivant";
 "nav.queue" = "File d'attente";
 "nav.speakers" = "Lecture sur";
 "nav.library" = "Bibliothèque";
@@ -61,13 +85,10 @@
 "nav.back" = "Retour";
 "nav.forward_to %@" = "Suivant : %@";
 "nav.forward" = "Suivant";
-"nav.currently_viewing" = "En cours de consultation";
-"nav.your_library" = "Bibliothèque";
 "library.sort" = "Trier par";
 "library.sort.recently_added" = "Ajoutés récemment";
 "library.sort.title" = "Titre";
 "library.sort.artist" = "Artiste";
-"library.filter.artists" = "Filtrer les artistes";
 
 /* Common Actions */
 "action.play" = "Lire";
@@ -92,6 +113,12 @@
 "track.menu.go_to_album" = "Accéder à l'album";
 
 /* New Playlist Dialog */
+"playlists.all" = "Toutes les playlists";
+"playlists.mine" = "Mes playlists";
+"playlists.followed" = "Playlists suivies";
+"playlists.spotify" = "Playlists Spotify";
+"playlist.picker.prompt" = "Rechercher une playlist";
+"playlist.picker.empty" = "Aucune playlist ne correspond";
 "playlist.new.title" = "Nouvelle playlist";
 "playlist.new.placeholder" = "Nom de la playlist";
 "playlist.new.message" = "Saisissez un nom pour la nouvelle playlist";
@@ -103,6 +130,10 @@
 "mini_player.menu" = "Mini-lecteur";
 "inspector.title" = "À l'écoute";
 "inspector.up_next" = "À suivre";
+"inspector.lyrics" = "Paroles";
+"lyrics.none" = "Pas de paroles pour ce titre";
+"lyrics.failed" = "Impossible de charger les paroles";
+"lyrics.seek" = "Saute à cette ligne";
 "inspector.nothing_playing" = "Aucune lecture";
 
 /* Now Playing Bar */
@@ -122,12 +153,10 @@
 "loading.favorites" = "Chargement des titres likés...";
 "loading.playlists" = "Chargement des playlists...";
 "loading.albums" = "Chargement des albums...";
-"loading.artists" = "Chargement des artistes...";
 "loading.tracks" = "Chargement des titres...";
 
 /* Error Messages */
 "error.load_favorites" = "Impossible de charger les titres likés";
-"error.load_artists" = "Impossible de charger les artistes";
 "error.player_not_initialized" = "Le lecteur n'est pas connecté à Spotify";
 "error.album_not_found" = "Album introuvable. Il n'est peut-être pas disponible dans votre pays.";
 "error.artist_not_found" = "Artiste introuvable.";
@@ -147,13 +176,14 @@
 "empty.no_playlists.description" = "Créez des playlists dans l'app Spotify";
 "empty.no_albums" = "Aucun album enregistré";
 "empty.no_albums.description" = "Enregistrez des albums dans l'app Spotify";
-"empty.no_artists" = "Aucun artiste suivi";
-"empty.no_artists.description" = "Suivez des artistes dans l'app Spotify";
 "empty.queue_empty" = "La file d'attente est vide";
 "empty.queue_empty.description" = "Lancez un titre, un album, une playlist ou un artiste pour remplir la file d'attente";
 
 /* Queue */
 "queue.title" = "File d'attente";
+"queue.section.previous" = "Déjà joué";
+"queue.section.now_playing" = "En cours";
+"queue.section.next" = "À suivre";
 "queue.playing_from" = "Lecture depuis";
 "queue.on_device" = "sur";
 "queue.context_name %@" = "« %@ »";
@@ -216,13 +246,17 @@
 "menu.favorites" = "Titres likés";
 "menu.playlists" = "Playlists";
 "menu.albums" = "Albums";
-"menu.artists" = "Artistes";
 "menu.search" = "Rechercher";
 "menu.refresh" = "Actualiser";
 
 /* Preferences */
 "preferences.general" = "Général";
 "preferences.appearance" = "Apparence";
+"preferences.appearance.mode" = "Mode";
+"preferences.back" = "Retour";
+"preferences.forward" = "Suivant";
+"preferences.search.clear" = "Effacer la recherche";
+"preferences.account.manage" = "Gérer";
 "preferences.appearance.system" = "Système";
 "preferences.appearance.light" = "Clair";
 "preferences.appearance.dark" = "Sombre";
@@ -260,12 +294,39 @@
 "preferences.sidebar.covers.detail" = "La taille des pochettes de playlist dans la barre latérale.";
 "preferences.sidebar.covers.footer" = "Masquées, la barre latérale reste une simple liste de noms.";
 "preferences.appearance.footer" = "Automatique suit macOS entre clair et sombre.";
+"preferences.appearance.style" = "Style";
+"preferences.appearance.accent" = "Couleur d'accent";
+"preferences.accent.system" = "Neutre";
+"preferences.accent.spotify" = "Vert Spotify";
+"preferences.accent.blue" = "Bleu";
+"preferences.accent.purple" = "Violet";
+"preferences.accent.pink" = "Rose";
+"preferences.accent.orange" = "Orange";
+"preferences.appearance.typeface" = "Police";
+"preferences.typeface.system" = "Système";
+"preferences.typeface.rounded" = "Arrondie";
+"preferences.typeface.serif" = "Sérif";
+"preferences.appearance.true_black" = "Noir véritable";
+"preferences.appearance.true_black.detail" = "Peint l'apparence sombre en noir plutôt qu'en anthracite.";
+"preferences.appearance.window" = "Fenêtre";
+"preferences.appearance.transparency" = "Transparence";
+"preferences.appearance.transparency.detail" = "Dans quelle mesure le bureau transparaît à travers les fenêtres ; 0 % est opaque.";
+"preferences.appearance.transparency.footer" = "S’applique immédiatement à toutes les fenêtres, y compris ces réglages.";
+"sleep.menu" = "Minuteur de veille";
+"sleep.minutes %lld" = "Pause dans %lld minutes";
+"sleep.cancel" = "Désactiver le minuteur de veille";
 "preferences.playback.now_playing" = "Lecture en cours";
 "preferences.playback.canvas.detail" = "La vidéo en boucle en haut du panneau de lecture.";
 "preferences.shortcuts.footer" = "Ils sont fixes et figurent aussi à côté de leurs entrées de menu.";
 "preferences.home" = "Accueil";
 "preferences.home.range" = "Titres et artistes phares";
 "preferences.home.range.detail" = "La période couverte par les classements de la page d’accueil.";
+"preferences.cache" = "Cache des playlists";
+"preferences.cache.playlists" = "Playlists en cache";
+"preferences.cache.playlists.detail" = "Les playlists que vous avez ouvertes restent sur ce Mac et s’ouvrent immédiatement après un redémarrage.";
+"preferences.cache.summary %lld %@" = "%1$lld playlists · %2$@";
+"preferences.cache.clear" = "Vider";
+"preferences.cache.footer" = "Une playlist en cache est vérifiée avec Spotify en arrière-plan et remplacée si elle a changé. Vider le cache signifie simplement que chaque playlist sera de nouveau chargée à sa prochaine ouverture.";
 "about.tagline" = "Un client macOS natif pour votre compte Spotify.";
 "about.developer" = "Développeur";
 "about.developer.tagline" = "« it should work » · Allemagne";
@@ -294,7 +355,6 @@
 "artist.unfollow.title" = "Ne plus suivre l'artiste";
 "artist.unfollow.action" = "Ne plus suivre";
 "artist.unfollow.message %@" = "Voulez-vous vraiment ne plus suivre \"%@\" ?";
-"artist.discography" = "Discographie";
 "artist.discography.albums" = "Albums";
 "artist.discography.singles" = "Singles et EP";
 "artist.discography.compilations" = "Compilations";
@@ -385,6 +445,7 @@
 "soloist.get_key" = "Obtenir une clé chez Spotify";
 "soloist.use" = "Télécharger et utiliser";
 "soloist.footer" = "Soloist est le lecteur de Spotify. Swiftify le télécharge depuis Spotify et le lance ; il joue sur la sortie audio de ce Mac.";
+"Spotify Soloist" = "Spotify Soloist";
 "soloist.not_ready" = "Soloist n'est pas encore prêt. Voir Réglages → Lecture.";
 "soloist.set_up_title" = "Configurer Soloist";
 "soloist.set_up_message" = "Ce Mac lit via Soloist de Spotify, à configurer une fois dans les Réglages. D'ici là, lancez la lecture sur un autre appareil.";
@@ -403,10 +464,23 @@
 "soloist.quality.high" = "Élevée (160 kbit/s)";
 "soloist.quality.very_high" = "Très élevée (320 kbit/s)";
 "soloist.quality.lossless" = "Sans perte (FLAC)";
+"soloist.sound" = "Son";
+"soloist.sound.footer" = "Les réglages de Spotify pour cet appareil : son app mobile modifie les mêmes, et Soloist applique un changement dès le titre suivant.";
+"soloist.sound.normalize" = "Normalisation du volume";
+"soloist.sound.normalize.detail" = "Joue chaque titre à un volume comparable.";
+"soloist.sound.equalizer" = "Égaliseur";
+"soloist.sound.equalizer.detail" = "Six bandes, comme dans l'app de Spotify.";
+"soloist.sound.band.low_shelf" = "Graves (plateau)";
+"soloist.sound.band.low_peak" = "Graves (pic)";
+"soloist.sound.band.low_mid" = "Bas-médiums";
+"soloist.sound.band.high_mid" = "Hauts-médiums";
+"soloist.sound.band.high_peak" = "Aigus (pic)";
+"soloist.sound.band.high_shelf" = "Aigus (plateau)";
 "soloist.quality.next_song" = "Spotify l’enregistre pour Soloist, comme la qualité audio de l’app Spotify. Elle s’applique à partir du titre suivant.";
 "soloist.quality.failed" = "Spotify n’a pas pris en compte la modification.";
 "soloist.quality.unreadable" = "Impossible de demander la qualité à Spotify. Rouvrez les Réglages pour réessayer.";
 "speakers.set_up_soloist" = "Configurer Soloist pour lire sur ce Mac";
+"speakers.soloist_hint" = "Configure Spotify Soloist pour jouer sur ce Mac.";
 "soloist.error.download %lld" = "Le serveur de téléchargement de Spotify a répondu %lld.";
 "soloist.error.unpack" = "Soloist n'a pas pu être décompressé ni lancé.";
 "soloist.error.signature" = "Le téléchargement n'est pas signé par Spotify ; il n'a pas été lancé.";

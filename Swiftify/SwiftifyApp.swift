@@ -79,6 +79,8 @@ struct SwiftifyApp: App {
     /// would sign the developer in, and a test's revocation could sign them out.
     @State private var auth: AuthViewModel?
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode: AppearanceMode = .system
+    @AppStorage(AccentChoice.storageKey) private var accent: AccentChoice = .system
+    @AppStorage(AppFontDesign.storageKey) private var typeface: AppFontDesign = .system
     /// What System resolves to, so `.preferredColorScheme` never gets `nil` (see `SystemScheme`).
     @State private var systemScheme = SystemScheme()
 
@@ -137,8 +139,10 @@ struct SwiftifyApp: App {
         Settings {
             PreferencesView(sessions: auth?.sessions, auth: auth)
                 .preferredColorScheme(colorScheme)
+                .tint(accent.color)
+                .environment(\.appAccent, accent.color)
         }
-        .defaultSize(width: 620, height: 610)
+        .defaultSize(width: 760, height: 640)
 
 
     }
@@ -157,6 +161,10 @@ struct SwiftifyApp: App {
             // to inject it. It lives as long as the process, like the player model.
             .environment(PlaybackViewModel.shared)
             .preferredColorScheme(colorScheme)
+            // One tint and one typeface for the whole app, set where every window inherits them.
+            .tint(accent.color)
+            .environment(\.appAccent, accent.color)
+            .fontDesign(typeface.design)
             .onChange(of: appearanceMode, initial: true) { _, mode in
                 mode.apply()
                 systemScheme.follow()
@@ -197,6 +205,12 @@ struct SwiftifyCommands: Commands {
             Toggle("inspector.title", isOn: Bindable(windowState).isInspectorPresented)
                 .keyboardShortcut(AppShortcut.inspector)
                 .disabled(navigationCoordinator == nil || windowState.isMiniPlayerMode)
+
+            Button("inspector.lyrics") {
+                windowState.showLyrics()
+            }
+            .keyboardShortcut(AppShortcut.lyrics)
+            .disabled(navigationCoordinator == nil || windowState.isMiniPlayerMode)
         }
 
         // Playback menu
@@ -258,10 +272,6 @@ struct SwiftifyCommands: Commands {
             .keyboardShortcut(AppShortcut.albums)
             .disabled(navigationCoordinator == nil)
 
-            Button("menu.artists") {
-                navigationCoordinator?.selectNavigationItem(.artists)
-            }
-            .keyboardShortcut(AppShortcut.artists)
             .disabled(navigationCoordinator == nil)
 
             Divider()
@@ -504,6 +514,34 @@ func searchFieldWidthClearOfSidebar(preferred: CGFloat = 300) -> CGFloat {
         return max(preferred, width)
     }
     return preferred
+}
+
+/// Where the toolbar's search field sits inside the window's content, in the top-left
+/// coordinates a SwiftUI overlay uses: its leading edge, its width, and how far its bottom edge
+/// is from the content's top.
+struct SearchFieldPlacement: Equatable {
+    var x: CGFloat
+    var width: CGFloat
+    var bottom: CGFloat
+}
+
+func searchFieldPlacementInContent() -> SearchFieldPlacement? {
+    for window in NSApp.windows where window.isVisible {
+        guard let content = window.contentView,
+              let field = firstSearchField(in: window.contentView?.superview ?? content)
+        else { continue }
+
+        // The content layout rect is the window's area under the title bar, which is what the
+        // SwiftUI content is laid out in; both are in window coordinates, origin bottom-left.
+        let layout = window.contentLayoutRect
+        let fieldRect = field.convert(field.bounds, to: nil)
+        return SearchFieldPlacement(
+            x: fieldRect.minX - layout.minX,
+            width: fieldRect.width,
+            bottom: layout.maxY - fieldRect.minY,
+        )
+    }
+    return nil
 }
 
 /// The sidebar's trailing edge in window coordinates: the narrow leading column, not the

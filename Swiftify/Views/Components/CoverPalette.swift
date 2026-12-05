@@ -99,8 +99,8 @@ enum CoverPalette {
 }
 
 extension View {
-    /// The page's backdrop: its cover's colour behind the header, fading into the window colour
-    /// down the list.
+    /// The page's backdrop: its cover's colour behind the header, fading into the window's
+    /// glass down the list.
     func coverBackdrop(_ images: ImageSet, intensity: Double = 1) -> some View {
         modifier(CoverBackdrop(images: images, intensity: intensity))
     }
@@ -117,6 +117,7 @@ private struct DrawerBackdrop: ViewModifier {
 
     @State private var tint: Color?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appAccent) private var accent
 
     func body(content: Content) -> some View {
         content
@@ -127,7 +128,7 @@ private struct DrawerBackdrop: ViewModifier {
 
                     LinearGradient(
                         colors: [
-                            (tint ?? Color.accentColor).opacity(colorScheme == .dark ? 0.45 : 0.18),
+                            (tint ?? accent).opacity(colorScheme == .dark ? 0.45 : 0.18),
                             .clear,
                         ],
                         startPoint: .top,
@@ -166,7 +167,7 @@ private struct CoverBackdrop: ViewModifier {
                             color: tint.colour(strength: (colorScheme == .dark ? 0.45 : 0.16) * intensity),
                             location: 0.55,
                         ),
-                        .init(color: Color(nsColor: .windowBackgroundColor), location: 1),
+                        .init(color: .clear, location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom,

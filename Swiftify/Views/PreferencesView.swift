@@ -2,162 +2,163 @@
 //  PreferencesView.swift
 //  Swiftify
 //
-//  The settings window: Account, General, Appearance, Playback, Shortcuts and About
+//  The settings window: a sidebar of destinations on the left, and on the right the chosen
+//  pane as cards of rows, under a small toolbar that walks back and forth through them.
 //
 
 import AppKit
 import SwiftUI
 
-/// The settings window, as OrangeFlix's: an account card at the top of the sidebar, grouped
-/// panes with squircle badges below, and cards on the right. Only what the app acts on is
-/// offered — the handoff's offline cache, Dock and notification switches, volume levelling and
-/// Autoplay have nothing behind them here.
+/// The settings window, after Aside's: a search field and grouped destinations in the sidebar,
+/// a back-and-forward control above the pane's title, and one card per group of settings.
 struct PreferencesView: View {
     var sessions: LoggedInSessions?
     var auth: AuthViewModel?
 
-    @State private var section: PreferencesSection? = .general
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var history: [PreferencesSection] = [.general]
+    @State private var historyIndex = 0
     @State private var search = ""
+
+    private var section: PreferencesSection {
+        history[historyIndex]
+    }
 
     private var profile: UserProfile? {
         sessions?.current?.store.userProfile
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        HStack(spacing: 0) {
             sidebar
-                .navigationSplitViewColumnWidth(236)
-                .toolbar(removing: .sidebarToggle)
-        } detail: {
-            page
-                .navigationTitle(Text((section ?? .general).title))
-                .navigationSplitViewColumnWidth(min: 360, ideal: 420, max: .infinity)
-        }
-        .toolbar(removing: .sidebarToggle)
-        // A settings window has nowhere to put a hidden sidebar back: there is no toggle by
-        // design, so a collapse, which the divider or ⌃⌘S can still ask for, is undone here.
-        .onChange(of: columnVisibility) { _, visibility in
-            if visibility != .all {
-                columnVisibility = .all
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.07))
+                .frame(width: 1)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                toolbar
+                page
+                    .id(section)
+                    .transition(.opacity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(minWidth: 600, idealWidth: 620, minHeight: 520, idealHeight: 610)
+        .animation(.easeInOut(duration: 0.14), value: section)
+        .frame(minWidth: 700, idealWidth: 760, minHeight: 520, idealHeight: 640)
+        // The window itself is cleared to the desktop, so the settings sit on the system's glass
+        // rather than on a painted panel; the black is a tint, not an opaque background.
+        .background { WindowGlassBackground() }
+        .background { WindowChromeConfigurator(isMovableByBackground: true) }
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(selection: $section) {
-            accountRow
+        VStack(spacing: 0) {
+            // The traffic lights live here, over the sidebar.
+            Color.clear
+                .frame(height: 36)
 
-            if search.isEmpty {
-                ForEach(PreferencesGroup.allCases) { group in
-                    Section(group.title) {
-                        ForEach(group.sections) { item in
-                            sidebarRow(item)
+            searchField
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+
+            ScrollView {
+                VStack(spacing: 1) {
+                    if search.isEmpty {
+                        ForEach(PreferencesGroup.app.sections) { item in
+                            sectionRow(item)
                         }
+
+                        groupHeader(.system)
+
+                        ForEach(PreferencesGroup.system.sections) { item in
+                            sectionRow(item)
+                        }
+                    } else {
+                        searchResults
                     }
                 }
-            } else {
-                let matches = PreferencesSection.allCases.filter { matches($0, search) }
-                if matches.isEmpty {
-                    Text("preferences.search.none")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Section("preferences.search.results") {
-                        ForEach(matches) { item in
-                            resultRow(item)
-                        }
-                    }
-                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 18)
             }
         }
-        .listStyle(.sidebar)
-        .searchable(text: $search, placement: .sidebar, prompt: Text("preferences.search"))
-        .onSubmit(of: .search) {
-            if let first = PreferencesSection.allCases.first(where: { matches($0, search) }) {
-                section = first
-            }
-        }
+        .frame(width: SettingsStyle.sidebarWidth)
     }
 
-    /// The account at the top, which opens the Account pane, as OrangeFlix's settings have it.
-    private var accountRow: some View {
-        HStack(spacing: 10) {
-            ProfileAvatarView(userProfile: profile, size: 32)
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(profile?.displayName ?? String(localized: "preferences.account.signed_out"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                Text("preferences.account.subtitle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
+            TextField("preferences.search", text: $search)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
 
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 5)
-        .padding(.horizontal, 4)
-        .contentShape(.rect)
-        .accessibilityAddTraits(section == .account ? .isSelected : [])
-        .tag(PreferencesSection.account)
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(
-                    section == .account
-                        ? AnyShapeStyle(Color.accentColor.opacity(0.16))
-                        : AnyShapeStyle(Color.primary.opacity(0.04)),
-                )
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2),
-        )
-    }
-
-    private func sidebarRow(_ item: PreferencesSection) -> some View {
-        let chosen = item == section
-        return HStack(spacing: 9) {
-            SettingsSquircleBadge(symbol: item.icon, color: item.color)
-            Text(item.title)
-                .font(.system(size: 13, weight: chosen ? .semibold : .regular))
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .contentShape(.rect)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-        .tag(item)
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(chosen ? Color.accentColor.opacity(0.16) : Color.clear)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(chosen ? Color.accentColor.opacity(0.35) : Color.clear, lineWidth: 1)
-                }
-                .padding(.horizontal, 8),
-        )
-    }
-
-    /// A search hit, named with the group it belongs to, as OrangeFlix's sidebar does.
-    private func resultRow(_ item: PreferencesSection) -> some View {
-        Button {
-            section = item
-            search = ""
-        } label: {
-            HStack(spacing: 9) {
-                SettingsSquircleBadge(symbol: item.icon, color: item.color)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title)
-                        .font(.system(size: 12.5))
-                    Text(item.group.title)
+            if !search.isEmpty {
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("preferences.search.clear"))
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .glassEffect(
+            .regular.tint(colorScheme == .dark ? Color.black.opacity(0.16) : Color.white.opacity(0.12)),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous),
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(.white.opacity(colorScheme == .dark ? 0.10 : 0.45), lineWidth: 0.5)
+        }
+    }
+
+    private func sectionRow(_ item: PreferencesSection) -> some View {
+        PreferencesSidebarRow(item: item, isSelected: item == section) {
+            select(item)
+        }
+    }
+
+    private func groupHeader(_ group: PreferencesGroup) -> some View {
+        Text(group.title)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 8)
+            .padding(.top, 16)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        let matches = PreferencesSection.allCases.filter { matches($0, search) }
+
+        if matches.isEmpty {
+            Text("preferences.search.none")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
+        } else {
+            ForEach(matches) { item in
+                PreferencesSidebarRow(item: item, isSelected: false, showsGroup: true) {
+                    search = ""
+                    select(item)
+                }
+            }
+        }
     }
 
     /// Title, group and the German and English words a search is likely to use.
@@ -171,15 +172,83 @@ struct PreferencesView: View {
         return haystack.localizedStandardContains(query)
     }
 
+    // MARK: - Toolbar
+
+    private var toolbar: some View {
+        ZStack {
+            Text(section.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 0) {
+                historyButton("chevron.backward", help: "preferences.back", enabled: historyIndex > 0) {
+                    historyIndex -= 1
+                }
+
+                Rectangle()
+                    .fill(Color.primary.opacity(0.09))
+                    .frame(width: 1, height: 12)
+
+                historyButton("chevron.forward", help: "preferences.forward", enabled: historyIndex < history.count - 1) {
+                    historyIndex += 1
+                }
+            }
+            .fixedSize()
+            .glassEffect(
+                .regular
+                    .tint(colorScheme == .dark ? Color.white.opacity(0.04) : Color.white.opacity(0.12))
+                    .interactive(),
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous),
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(.white.opacity(colorScheme == .dark ? 0.10 : 0.45), lineWidth: 0.5)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 16)
+        }
+        .frame(height: 36)
+        .padding(.top, 6)
+    }
+
+    private func historyButton(
+        _ symbol: String,
+        help: LocalizedStringKey,
+        enabled: Bool,
+        action: @escaping () -> Void,
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(enabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                .frame(width: 27, height: 24)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(Text(help))
+    }
+
+    // MARK: - Navigation
+
+    private func select(_ item: PreferencesSection) {
+        guard item != section else { return }
+        history.removeSubrange((historyIndex + 1) ..< history.count)
+        history.append(item)
+        historyIndex = history.count - 1
+    }
+
     // MARK: - Pages
 
     @ViewBuilder
     private var page: some View {
-        switch section ?? .general {
+        switch section {
         case .account:
             AccountSettingsView(profile: profile, auth: auth)
         case .general:
-            GeneralSettingsView()
+            GeneralSettingsView(profile: profile) {
+                select(.account)
+            }
         case .appearance:
             AppearanceSettingsView()
         case .playback:
@@ -192,8 +261,66 @@ struct PreferencesView: View {
     }
 }
 
+/// A destination in the sidebar: a coloured squircle, its name, and the card-like selection
+/// the system's settings use.
+private struct PreferencesSidebarRow: View {
+    let item: PreferencesSection
+    let isSelected: Bool
+    var showsGroup = false
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovering = false
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                SettingsSquircleBadge(symbol: item.icon, color: item.color, size: 20)
+
+                Text(item.title)
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                if showsGroup {
+                    Text(item.group.title)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background {
+                if isSelected {
+                    shape
+                        .glassEffect(
+                            .regular
+                                .tint(colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.16))
+                                .interactive(),
+                            in: shape,
+                        )
+                        .overlay {
+                            shape.strokeBorder(.white.opacity(colorScheme == .dark ? 0.10 : 0.45), lineWidth: 0.5)
+                        }
+                } else if isHovering {
+                    shape.fill(Color.primary.opacity(0.045))
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 private enum PreferencesGroup: String, CaseIterable, Identifiable {
-    case app, playback, system
+    case app, system
 
     var id: String {
         rawValue
@@ -202,22 +329,20 @@ private enum PreferencesGroup: String, CaseIterable, Identifiable {
     var title: LocalizedStringResource {
         switch self {
         case .app: "preferences.group.app"
-        case .playback: "preferences.group.playback"
         case .system: "preferences.group.system"
         }
     }
 
     var sections: [PreferencesSection] {
         switch self {
-        case .app: [.general, .appearance]
-        case .playback: [.playback]
-        case .system: [.shortcuts, .about]
+        case .app: [.general, .appearance, .playback]
+        case .system: [.account, .shortcuts, .about]
         }
     }
 }
 
 private enum PreferencesSection: String, CaseIterable, Identifiable {
-    case account, general, appearance, playback, shortcuts, about
+    case general, appearance, playback, account, shortcuts, about
 
     var id: String {
         rawValue
@@ -258,9 +383,8 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
 
     var group: PreferencesGroup {
         switch self {
-        case .account, .general, .appearance: .app
-        case .playback: .playback
-        case .shortcuts, .about: .system
+        case .account, .shortcuts, .about: .system
+        case .general, .appearance, .playback: .app
         }
     }
 
@@ -269,9 +393,9 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .account: "konto profil account profile abmelden sign out spotify konto"
-        case .general: "allgemein sidebar seitenleiste covers titelbilder größe size"
+        case .general: "allgemein sidebar seitenleiste covers titelbilder größe size cache"
         case .appearance: "darstellung erscheinungsbild hell dunkel automatisch light dark system theme design farben"
-        case .playback: "wiedergabe canvas soloist player qualität quality lossless"
+        case .playback: "wiedergabe canvas soloist player qualität quality lossless equalizer"
         case .shortcuts: "tastenkürzel shortcuts tasten keyboard menü"
         case .about: "über about version lizenz licence entwickler credits"
         }
@@ -291,12 +415,12 @@ private struct AccountSettingsView: View {
         SettingsPage {
             if let profile {
                 SettingsSection("preferences.account.profile") {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         ProfileAvatarView(userProfile: profile, size: 56)
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text(profile.displayName)
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
                                 .lineLimit(1)
                             Text("preferences.account.subtitle")
                                 .font(.system(size: 12))
@@ -314,6 +438,7 @@ private struct AccountSettingsView: View {
                             .controlSize(.small)
                         }
                     }
+                    .padding(16)
                 }
             } else {
                 SettingsSection("preferences.account.profile") {
@@ -331,6 +456,7 @@ private struct AccountSettingsView: View {
                         }
                         Spacer(minLength: 0)
                     }
+                    .padding(16)
                 }
             }
 
@@ -341,7 +467,7 @@ private struct AccountSettingsView: View {
                         .foregroundStyle(.green)
                 }
 
-                Divider()
+                SettingsDivider()
 
                 SettingsRow("preferences.account.sign_out", subtitle: "preferences.account.sign_out.detail") {
                     Button("preferences.account.sign_out", role: .destructive) {
@@ -370,38 +496,117 @@ private struct AccountSettingsView: View {
 // MARK: - General
 
 private struct GeneralSettingsView: View {
+    let profile: UserProfile?
+    let openAccount: () -> Void
+
     @AppStorage("sidebarPlaylistCoverSize") private var sidebarCoverSize = 20.0
     @AppStorage("startpageTopTracksRange") private var topContentRange: TopContentRange = .mid
+    @State private var playlistCache = PlaylistCache.shared
+    @State private var isHoveringAccount = false
 
     var body: some View {
         SettingsPage {
+            SettingsSection {
+                accountRow
+            }
+
             SettingsSection("preferences.sidebar", footer: "preferences.sidebar.covers.footer") {
-                SettingsRow("preferences.sidebar.covers", subtitle: "preferences.sidebar.covers.detail") {
-                    Picker("preferences.sidebar.covers", selection: $sidebarCoverSize) {
-                        Text("preferences.sidebar.covers.hidden").tag(0.0)
-                        Text("preferences.sidebar.covers.small").tag(16.0)
-                        Text("preferences.sidebar.covers.medium").tag(20.0)
-                        Text("preferences.sidebar.covers.large").tag(24.0)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                }
+                SettingsMenuRow(
+                    title: "preferences.sidebar.covers",
+                    subtitle: "preferences.sidebar.covers.detail",
+                    options: [0.0, 16, 20, 24],
+                    optionTitle: coverTitle,
+                    selection: $sidebarCoverSize,
+                )
             }
 
             SettingsSection("preferences.home") {
-                SettingsRow("preferences.home.range", subtitle: "preferences.home.range.detail") {
-                    Picker("preferences.home.range", selection: $topContentRange) {
-                        Text("home.range.short").tag(TopContentRange.short)
-                        Text("home.range.mid").tag(TopContentRange.mid)
-                        Text("home.range.long").tag(TopContentRange.long)
+                SettingsMenuRow(
+                    title: "preferences.home.range",
+                    subtitle: "preferences.home.range.detail",
+                    options: TopContentRange.allCases,
+                    optionTitle: rangeTitle,
+                    selection: $topContentRange,
+                )
+            }
+
+            SettingsSection("preferences.cache", footer: "preferences.cache.footer") {
+                SettingsRow("preferences.cache.playlists", subtitle: "preferences.cache.playlists.detail") {
+                    HStack(spacing: 10) {
+                        Text(cacheSummary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+
+                        Button("preferences.cache.clear", role: .destructive) {
+                            playlistCache.clear()
+                        }
+                        .controlSize(.small)
+                        .disabled(playlistCache.entries.isEmpty)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .fixedSize()
                 }
             }
         }
+    }
+
+    /// The profile, as the first card of the pane, with the way to everything the account can
+    /// do behind it.
+    private var accountRow: some View {
+        Button(action: openAccount) {
+            HStack(spacing: 10) {
+                ProfileAvatarView(userProfile: profile, size: 28)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(profile?.displayName ?? String(localized: "preferences.account.signed_out"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Text(profile == nil ? "preferences.account.signed_out.hint" : "preferences.account.subtitle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 12)
+
+                Text("preferences.account.manage")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, SettingsStyle.rowInset)
+            .padding(.vertical, 9)
+            .frame(minHeight: 46)
+            .background(isHoveringAccount ? Color.primary.opacity(0.045) : Color.clear)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHoveringAccount = $0 }
+    }
+
+    private func coverTitle(_ size: Double) -> LocalizedStringKey {
+        switch size {
+        case 0: "preferences.sidebar.covers.hidden"
+        case 16: "preferences.sidebar.covers.small"
+        case 24: "preferences.sidebar.covers.large"
+        default: "preferences.sidebar.covers.medium"
+        }
+    }
+
+    private func rangeTitle(_ range: TopContentRange) -> LocalizedStringKey {
+        switch range {
+        case .short: "home.range.short"
+        case .mid: "home.range.mid"
+        case .long: "home.range.long"
+        }
+    }
+
+    private var cacheSummary: String {
+        let size = Int64(playlistCache.sizeInBytes).formatted(.byteCount(style: .file))
+        return String(localized: "preferences.cache.summary \(playlistCache.entries.count) \(size)")
     }
 }
 
@@ -409,22 +614,73 @@ private struct GeneralSettingsView: View {
 
 private struct AppearanceSettingsView: View {
     @AppStorage(AppearanceMode.storageKey) private var mode: AppearanceMode = .system
+    @AppStorage(AccentChoice.storageKey) private var accent: AccentChoice = .system
+    @AppStorage(AppFontDesign.storageKey) private var typeface: AppFontDesign = .system
+    @AppStorage("trueBlackBackground") private var trueBlack = false
+    @AppStorage(WindowGlassStyle.transparencyKey) private var glassTransparency = WindowGlassStyle.defaultTransparency
 
     var body: some View {
         SettingsPage {
             SettingsSection("preferences.appearance", footer: "preferences.appearance.footer") {
-                VStack(spacing: 8) {
-                    ForEach(AppearanceMode.allCases) { option in
-                        SettingsChoiceCard(
-                            title: option.titleKey,
-                            isSelected: option == mode,
-                            action: {
-                                mode = option
-                                option.apply()
-                            },
-                        ) {
-                            AppearanceWindowPreview(mode: option)
+                SettingsRow("preferences.appearance.mode") {
+                    HStack(spacing: 6) {
+                        ForEach(AppearanceMode.allCases) { option in
+                            SettingsChoiceCard(
+                                title: option.titleKey,
+                                isSelected: option == mode,
+                                action: {
+                                    mode = option
+                                    option.apply()
+                                },
+                            ) {
+                                AppearanceWindowPreview(mode: option)
+                            }
                         }
+                    }
+                }
+            }
+
+            SettingsSection("preferences.appearance.style") {
+                SettingsMenuRow(
+                    title: "preferences.appearance.accent",
+                    options: AccentChoice.allCases,
+                    optionTitle: \.titleKey,
+                    selection: $accent,
+                )
+
+                SettingsDivider()
+
+                SettingsMenuRow(
+                    title: "preferences.appearance.typeface",
+                    options: AppFontDesign.allCases,
+                    optionTitle: \.titleKey,
+                    selection: $typeface,
+                )
+
+                SettingsDivider()
+
+                SettingsToggleRow(
+                    title: "preferences.appearance.true_black",
+                    subtitle: "preferences.appearance.true_black.detail",
+                    isOn: $trueBlack,
+                )
+            }
+
+            SettingsSection("preferences.appearance.window", footer: "preferences.appearance.transparency.footer") {
+                SettingsRow(
+                    "preferences.appearance.transparency",
+                    subtitle: "preferences.appearance.transparency.detail",
+                ) {
+                    HStack(spacing: 10) {
+                        Slider(value: $glassTransparency, in: 0 ... 1, step: 0.05)
+                            .frame(width: 150)
+                            .controlSize(.small)
+                            .accessibilityLabel(Text("preferences.appearance.transparency"))
+
+                        Text(glassTransparency, format: .percent.precision(.fractionLength(0)))
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 40, alignment: .trailing)
                     }
                 }
             }
@@ -449,6 +705,150 @@ private struct PlaybackSettingsView: View {
             }
 
             SoloistSettingsSection()
+            SoundSettingsSection()
+        }
+    }
+}
+
+/// What Soloist plays with: Spotify's own normalization and equalizer, the two settings its
+/// mobile app edits on the same service. Both are stored on the device, so they survive a
+/// restart of the app and apply from the next track.
+private struct SoundSettingsSection: View {
+    private let engine = SoloistEngine.shared
+
+    var body: some View {
+        // Read once here, so this page sees the values arrive and the switches are drawn from
+        // what Spotify has rather than from the moment they first appeared.
+        let sound = engine.deviceSound
+
+        return SettingsSection("soloist.sound", footer: "soloist.sound.footer") {
+            VStack(alignment: .leading, spacing: 0) {
+                SoundToggle(
+                    title: "soloist.sound.normalize",
+                    subtitle: "soloist.sound.normalize.detail",
+                    value: sound?.normalize ?? false,
+                    enabled: sound != nil,
+                ) { isOn in
+                    await engine.setNormalize(isOn)
+                }
+
+                SettingsDivider()
+
+                SoundToggle(
+                    title: "soloist.sound.equalizer",
+                    subtitle: "soloist.sound.equalizer.detail",
+                    value: sound?.equalizerEnabled ?? false,
+                    enabled: sound != nil,
+                ) { isOn in
+                    await engine.setEqualizerEnabled(isOn)
+                }
+
+                if sound?.equalizerEnabled == true {
+                    SettingsDivider()
+
+                    VStack(spacing: 10) {
+                        ForEach(0 ..< 6, id: \.self) { band in
+                            EqualizerBandRow(band: band)
+                        }
+                    }
+                    .padding(.horizontal, SettingsStyle.rowInset)
+                    .padding(.vertical, 10)
+                }
+            }
+        }
+        .task(id: engine.deviceId) {
+            await engine.loadDeviceSound()
+        }
+    }
+}
+
+/// A switch that shows Spotify's value and flips at once: the write is asynchronous, and a
+/// toggle bound straight to it would read its old value back before the write had run and snap
+/// to the position it started from.
+private struct SoundToggle: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    /// What Spotify has. A write that fails comes back as another value, which resets the switch.
+    let value: Bool
+    let enabled: Bool
+    let set: (Bool) async -> Void
+
+    @State private var isOn: Bool
+
+    init(
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey,
+        value: Bool,
+        enabled: Bool,
+        set: @escaping (Bool) async -> Void,
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.value = value
+        self.enabled = enabled
+        self.set = set
+        _isOn = State(initialValue: value)
+    }
+
+    var body: some View {
+        SettingsToggleRow(
+            title: title,
+            subtitle: subtitle,
+            isOn: Binding(
+                get: { isOn },
+                set: { new in
+                    isOn = new
+                    Task { await set(new) }
+                },
+            ),
+        )
+        .disabled(!enabled)
+        .onChange(of: value) { _, new in
+            isOn = new
+        }
+    }
+}
+
+private struct EqualizerBandRow: View {
+    let band: Int
+
+    @State private var gain: Double = 0
+    private let engine = SoloistEngine.shared
+
+    private static let names: [LocalizedStringKey] = [
+        "soloist.sound.band.low_shelf",
+        "soloist.sound.band.low_peak",
+        "soloist.sound.band.low_mid",
+        "soloist.sound.band.high_mid",
+        "soloist.sound.band.high_peak",
+        "soloist.sound.band.high_shelf",
+    ]
+
+    /// The band's gain in dB, as Spotify stores it.
+    private static func shown(_ stored: Float?) -> Double {
+        Double(stored ?? 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(Self.names[band])
+                .frame(width: 92, alignment: .leading)
+
+            Slider(value: $gain, in: -12 ... 12, step: 0.5) { isEditing in
+                guard !isEditing else { return }
+                Task { await engine.setEqualizerGain(Float(gain), band: band) }
+            }
+
+            Text(verbatim: String(format: "%+.1f dB", gain))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .trailing)
+        }
+        .onAppear { gain = Self.shown(engine.deviceSound?.equalizerGains[band]) }
+        .onChange(of: engine.deviceSound) { _, sound in
+            guard let sound, sound.equalizerGains.indices.contains(band) else { return }
+            gain = Self.shown(sound.equalizerGains[band])
         }
     }
 }
@@ -465,14 +865,14 @@ private struct SoloistSettingsSection: View {
 
     var body: some View {
         SettingsSection("Spotify Soloist", footer: "soloist.footer") {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 if isSetUp {
                     SettingsRow("soloist.status") {
                         Text(statusText)
                             .font(.system(size: 12))
                             .foregroundStyle(isFailed ? Color.red : Color.secondary)
                     }
-                    Divider()
+                    SettingsDivider()
                 }
 
                 if !editsKey {
@@ -516,10 +916,12 @@ private struct SoloistSettingsSection: View {
                         Link("soloist.get_key", destination: URL(string: "https://developer.spotify.com/dashboard/soloist")!)
                             .font(.system(size: 11))
                     }
+                    .padding(.horizontal, SettingsStyle.rowInset)
+                    .padding(.vertical, 10)
                 }
 
                 if isSetUp, let build = engine.build {
-                    Divider()
+                    SettingsDivider()
 
                     SettingsRow("soloist.version") {
                         HStack(spacing: 8) {
@@ -543,6 +945,8 @@ private struct SoloistSettingsSection: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, SettingsStyle.rowInset)
+                            .padding(.bottom, 6)
                     }
 
                     SettingsRow("soloist.validity") {
@@ -553,7 +957,7 @@ private struct SoloistSettingsSection: View {
                 }
 
                 if let deviceId = engine.readyDeviceId {
-                    Divider()
+                    SettingsDivider()
                     SettingsRow("soloist.quality") {
                         QualityPicker()
                     }
@@ -609,18 +1013,28 @@ private struct QualityPicker: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            Picker("soloist.quality", selection: Binding(
-                get: { engine.audioQuality },
-                set: { quality in
-                    guard let quality else { return }
-                    Task { await engine.setAudioQuality(quality) }
-                },
-            )) {
+            Menu {
                 ForEach(AudioQuality.allCases, id: \.self) { quality in
-                    Text(Self.title(quality)).tag(Optional(quality))
+                    Button {
+                        Task { await engine.setAudioQuality(quality) }
+                    } label: {
+                        if quality == engine.audioQuality {
+                            Label(quality.title, systemImage: "checkmark")
+                        } else {
+                            Text(quality.title)
+                        }
+                    }
+                }
+            } label: {
+                if let quality = engine.audioQuality {
+                    SettingsMenuLabel(title: quality.title)
+                } else {
+                    SettingsMenuLabel(title: "soloist.quality")
                 }
             }
-            .labelsHidden()
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .fixedSize()
             .disabled(engine.audioQuality == nil)
 
@@ -635,17 +1049,6 @@ private struct QualityPicker: View {
             }
         }
     }
-
-    private static func title(_ quality: AudioQuality) -> LocalizedStringKey {
-        switch quality {
-        case .automatic: "soloist.quality.automatic"
-        case .low: "soloist.quality.low"
-        case .normal: "soloist.quality.normal"
-        case .high: "soloist.quality.high"
-        case .veryHigh: "soloist.quality.very_high"
-        case .lossless: "soloist.quality.lossless"
-        }
-    }
 }
 
 // MARK: - Shortcuts
@@ -657,12 +1060,10 @@ private struct ShortcutsSettingsView: View {
             SettingsSection("preferences.shortcuts", footer: "preferences.shortcuts.footer") {
                 ForEach(Array(AppShortcut.allCases.enumerated()), id: \.element) { index, shortcut in
                     if index > 0 {
-                        Divider()
+                        SettingsDivider()
                     }
                     SettingsRow(shortcut.title) {
-                        Text(verbatim: shortcut.glyphs)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        SettingsKeycap(glyphs: shortcut.glyphs)
                     }
                 }
             }
@@ -672,9 +1073,11 @@ private struct ShortcutsSettingsView: View {
 
 // MARK: - About
 
-/// The About page, as OrangeFlix's: the app's identity over its icon, the developer and what
-/// the app is built on side by side, and the independence notice at the foot.
+/// The About page: the app's identity over its icon, the developer and what the app is built
+/// on, and the independence notice at the foot.
 private struct AboutSettingsView: View {
+    @Environment(\.appAccent) private var accent
+
     var body: some View {
         SettingsPage {
             heroIdentityCard
@@ -687,56 +1090,43 @@ private struct AboutSettingsView: View {
     }
 
     private var heroIdentityCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return HStack(spacing: 16) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 64, height: 64)
-                .accessibilityHidden(true)
+        SettingsSection {
+            HStack(spacing: 16) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 60, height: 60)
+                    .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text("app.name")
-                        .font(.title.bold())
-                        .foregroundStyle(.primary)
-                    SettingsPill(verbatim: "v\(DeviceInfo.appVersion)", color: .accentColor)
-                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("app.name")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        SettingsPill(verbatim: "v\(DeviceInfo.appVersion)", color: accent)
+                    }
 
-                Text("about.tagline")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Link(destination: URL(string: "https://github.com/revunix/Swiftify")!) {
-                    Text(verbatim: "github.com/revunix/Swiftify")
+                    Text("about.tagline")
                         .font(.system(size: 11))
-                        .foregroundStyle(.tint)
-                }
-                .buttonStyle(.plain)
-            }
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-            Spacer(minLength: 0)
-        }
-        .padding(20)
-        .background {
-            shape.fill(
-                LinearGradient(
-                    colors: [Color.accentColor.opacity(0.14), Color.primary.opacity(0.04)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing,
-                ),
-            )
-        }
-        .overlay {
-            shape.strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+                    Link(destination: URL(string: "https://github.com/revunix/Swiftify")!) {
+                        Text(verbatim: "github.com/revunix/Swiftify")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tint)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(16)
         }
     }
 
     private var developerCard: some View {
         SettingsSection("about.developer") {
-            EmptyView()
-        } content: {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     DeveloperPortrait()
 
@@ -763,14 +1153,12 @@ private struct AboutSettingsView: View {
 
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, SettingsStyle.rowInset)
+                .padding(.vertical, 12)
 
-                Divider()
+                SettingsDivider()
 
-                HStack(spacing: 8) {
-                    Text("about.developer.original")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
+                SettingsRow("about.developer.original") {
                     Link(destination: URL(string: "https://github.com/ralph")!) {
                         HStack(spacing: 4) {
                             Text("about.developer.original_value")
@@ -791,21 +1179,27 @@ private struct AboutSettingsView: View {
         SettingsSection("about.components", accessory: {
             SettingsPill(text: "about.license")
         }, content: {
-            VStack(spacing: 10) {
-                AboutFactRow(label: "about.components.playback", value: "Soloist")
-                Divider()
-                AboutFactRow(label: "about.components.connect", value: "librespot")
+            SettingsRow("about.components.playback") {
+                Text(verbatim: "Soloist")
+                    .font(.system(size: 12).monospaced())
+                    .foregroundStyle(.secondary)
+            }
+
+            SettingsDivider()
+
+            SettingsRow("about.components.connect") {
+                Text(verbatim: "librespot")
+                    .font(.system(size: 12).monospaced())
+                    .foregroundStyle(.secondary)
             }
         })
     }
 
     private var independenceCard: some View {
         SettingsSection("about.independence") {
-            EmptyView()
-        } content: {
             VStack(alignment: .leading, spacing: 10) {
                 Text("about.independence.body")
-                    .font(.callout)
+                    .font(.system(size: 12))
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -817,24 +1211,7 @@ private struct AboutSettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-}
-
-/// A named part of the app and what implements it, as the components card lists them.
-private struct AboutFactRow: View {
-    let label: LocalizedStringKey
-    let value: String
-
-    var body: some View {
-        HStack {
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(verbatim: value)
-                .font(.system(size: 12).monospaced())
-                .foregroundStyle(.primary)
+            .padding(16)
         }
     }
 }
@@ -846,7 +1223,7 @@ private struct DeveloperPortrait: View {
     )!
 
     var body: some View {
-        RetryingAsyncImage(url: Self.url, displayPoints: 46) { phase in
+        RetryingAsyncImage(url: Self.url, displayPoints: 44) { phase in
             if let image = phase.image {
                 image
                     .resizable()
@@ -857,7 +1234,7 @@ private struct DeveloperPortrait: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: 46, height: 46)
+        .frame(width: 44, height: 44)
         .clipShape(Circle())
         .overlay { Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }
         .accessibilityLabel(Text("about.developer.portrait"))
