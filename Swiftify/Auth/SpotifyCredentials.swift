@@ -76,6 +76,14 @@ nonisolated struct SpotifyCredentials: Sendable {
         pause: { try await Task.sleep(for: $0) },
     )
 
+    /// Signs a request without sending it, for the one caller that reads the answer's headers
+    /// rather than its body: the stats probe, whose gRPC status arrives as a header.
+    func signed(_ request: URLRequest) async throws -> URLRequest {
+        var signed = request
+        try await sign(&signed)
+        return signed
+    }
+
     /// Signs a request and sends it, naming the client token it carried.
     func attempt(_ request: URLRequest) async throws -> Attempt {
         var signed = request
