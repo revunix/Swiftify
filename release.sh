@@ -1,25 +1,33 @@
 #!/bin/bash
 
 # Swiftify Release Script
-# Creates a notarized build and publishes it to GitHub Releases
+# Creates a notarized build, or an ad-hoc build without an Apple account, and publishes it to
+# GitHub Releases.
 #
 # USAGE:
-#   1. Update version in Xcode project settings (MARKETING_VERSION)
-#   2. Run: ./release.sh
-#   3. Follow the interactive prompts for Archive, Notarization, and Export
+#   1. Update version in Xcode project settings (MARKETING_VERSION and CURRENT_PROJECT_VERSION)
+#   2. Commit the changes
+#   3. Run: ./release.sh          (Developer ID + notarization, through Xcode's Organizer)
+#      or:  ./release.sh --free   (build here, ad-hoc sign, no Apple Developer account)
+#   4. Follow the interactive prompts
 #
 # REQUIREMENTS:
-#   - Xcode installed with Apple Developer account configured
+#   - Xcode installed
 #   - GitHub CLI (gh) installed and authenticated
 #   - Write access to the app repository on GitHub
 #   - The Sparkle signing key in the login Keychain (see RELEASE.md)
+#   - For the default mode only: an Apple Developer account configured in Xcode
 #
-# The build is signed with Developer ID and notarized by Apple.
+# The build is signed with Developer ID and notarized by Apple, or ad-hoc signed with --free.
 # Releases and the Sparkle update feed are published to this repository.
 
 set -e  # Exit on error
 
 APP_REPO="${APP_REPO:-revunix/Swiftify}"
+FREE_RELEASE=false
+if [[ "${1:-}" == "--free" ]]; then
+    FREE_RELEASE=true
+fi
 
 # Colors for output
 RED='\033[0;31m'
@@ -53,71 +61,104 @@ if gh release view "v${VERSION}" --repo "$APP_REPO" &> /dev/null; then
     fi
 fi
 
-# Export location for the notarized app
-EXPORT_DIR="$HOME/Desktop/Swiftify-Export"
+if [ "$FREE_RELEASE" = true ]; then
+    echo -e "\n${BLUE}════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}  BUILD (AD-HOC, NO DEVELOPER ID)${NC}"
+    echo -e "${BLUE}════════════════════════════════════════════════════════${NC}"
 
-echo -e "\n${BLUE}════════════════════════════════════════════════════════${NC}"
-echo -e "${BLUE}  XCODE NOTARIZATION WORKFLOW${NC}"
-echo -e "${BLUE}════════════════════════════════════════════════════════${NC}"
-echo -e "\nComplete these steps in Xcode, then press Enter:\n"
+    if [ -n "$(git status --porcelain)" ]; then
+        echo -e "${YELLOW}Warning: the working tree has uncommitted changes; the release will be built from them.${NC}"
+        read -p "Continue? (y/N): " -n 1 -r
+        echo
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Aborted."
+            exit 1
+        fi
+    fi
 
-echo -e "${YELLOW}1. ARCHIVE${NC}"
-echo -e "   • Product → Archive"
-echo -e "   • Wait for completion (Organizer window will open)\n"
+    echo -e "\n${YELLOW}Building Release...${NC}"
+    xcodebuild -project Swiftify.xcodeproj -scheme Swiftify -configuration Release \
+        -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
 
-echo -e "${YELLOW}2. VALIDATE${NC}"
-echo -e "   • Select latest archive"
-echo -e "   • Click ${GREEN}Validate App${NC} → ${GREEN}Developer ID${NC}"
-echo -e "   • Click ${GREEN}Next${NC} through dialogs"
-echo -e "   • Wait for: ${GREEN}'Successfully passed all validation checks'${NC}\n"
+    BUILD_DIR=$(xcodebuild -project Swiftify.xcodeproj -scheme Swiftify -configuration Release \
+        -showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR /{print $3}')
+    APP_PATH="${BUILD_DIR}/Swiftify.app"
 
-echo -e "${YELLOW}3. DISTRIBUTE (Upload for Notarization)${NC}"
-echo -e "   • Click ${GREEN}Distribute App${NC} → ${GREEN}Developer ID${NC} → ${GREEN}Upload${NC}"
-echo -e "   • Click ${GREEN}Next${NC} through dialogs"
-echo -e "   • ${YELLOW}Wait for notarization (2-5 minutes)${NC}"
-echo -e "   • Wait for notarization success message\n"
-
-echo -e "${YELLOW}4. EXPORT${NC}"
-echo -e "   • Click ${GREEN}Distribute App${NC} → ${GREEN}Developer ID${NC} → ${GREEN}Export${NC}"
-echo -e "   • Export location: ${GREEN}${EXPORT_DIR}${NC}"
-echo -e "   • Click ${GREEN}Export${NC}\n"
-
-echo -e "${BLUE}════════════════════════════════════════════════════════${NC}\n"
-
-read -p "Press Enter when all steps are complete and app is exported..."
-
-# Find the exported app
-APP_PATH="${EXPORT_DIR}/Swiftify.app"
-
-if [ ! -d "$APP_PATH" ]; then
-    echo -e "${RED}Error: Exported app not found at ${APP_PATH}${NC}"
-    echo "Please make sure you exported to the correct location."
-    exit 1
-fi
-
-echo -e "\n${GREEN}Found exported app!${NC}"
-
-# Verify it's notarized
-echo -e "\n${YELLOW}Verifying notarization...${NC}"
-if spctl -a -vv "$APP_PATH" 2>&1 | grep -q "accepted"; then
-    echo -e "${GREEN}✓ App is properly signed and notarized${NC}"
-else
-    echo -e "${YELLOW}Warning: Could not verify notarization${NC}"
-    read -p "Continue anyway? (y/N): " -n 1 -r
-    echo
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-        echo "Aborted."
+    if [ ! -d "$APP_PATH" ]; then
+        echo -e "${RED}Error: Release app not found at ${APP_PATH}${NC}"
         exit 1
     fi
-fi
 
-# Sparkle rejects an app that is only linker-signed: the bundle has no sealed resources, so its
-# code signature is invalid. Without a Developer ID certificate, an ad-hoc signature over the
-# whole bundle is enough for Sparkle's EdDSA check and for a test build to update itself.
-if ! codesign --verify --deep --strict "$APP_PATH" 2>/dev/null; then
-    echo -e "${YELLOW}Ad-hoc signing the exported app (no Developer ID signature found)...${NC}"
+    echo -e "\n${YELLOW}Ad-hoc signing ${APP_PATH}...${NC}"
     codesign --force --deep --sign - "$APP_PATH"
     codesign --verify --deep --strict "$APP_PATH"
+else
+    # Export location for the notarized app
+    EXPORT_DIR="$HOME/Desktop/Swiftify-Export"
+
+    echo -e "\n${BLUE}════════════════════════════════════════════════════════${NC}"
+    echo -e "${BLUE}  XCODE NOTARIZATION WORKFLOW${NC}"
+    echo -e "${BLUE}════════════════════════════════════════════════════════${NC}"
+    echo -e "\nComplete these steps in Xcode, then press Enter:\n"
+
+    echo -e "${YELLOW}1. ARCHIVE${NC}"
+    echo -e "   • Product → Archive"
+    echo -e "   • Wait for completion (Organizer window will open)\n"
+
+    echo -e "${YELLOW}2. VALIDATE${NC}"
+    echo -e "   • Select latest archive"
+    echo -e "   • Click ${GREEN}Validate App${NC} → ${GREEN}Developer ID${NC}"
+    echo -e "   • Click ${GREEN}Next${NC} through dialogs"
+    echo -e "   • Wait for: ${GREEN}'Successfully passed all validation checks'${NC}\n"
+
+    echo -e "${YELLOW}3. DISTRIBUTE (Upload for Notarization)${NC}"
+    echo -e "   • Click ${GREEN}Distribute App${NC} → ${GREEN}Developer ID${NC} → ${GREEN}Upload${NC}"
+    echo -e "   • Click ${GREEN}Next${NC} through dialogs"
+    echo -e "   • ${YELLOW}Wait for notarization (2-5 minutes)${NC}"
+    echo -e "   • Wait for notarization success message\n"
+
+    echo -e "${YELLOW}4. EXPORT${NC}"
+    echo -e "   • Click ${GREEN}Distribute App${NC} → ${GREEN}Developer ID${NC} → ${GREEN}Export${NC}"
+    echo -e "   • Export location: ${GREEN}${EXPORT_DIR}${NC}"
+    echo -e "   • Click ${GREEN}Export${NC}\n"
+
+    echo -e "${BLUE}════════════════════════════════════════════════════════${NC}\n"
+
+    read -p "Press Enter when all steps are complete and app is exported..."
+
+    # Find the exported app
+    APP_PATH="${EXPORT_DIR}/Swiftify.app"
+
+    if [ ! -d "$APP_PATH" ]; then
+        echo -e "${RED}Error: Exported app not found at ${APP_PATH}${NC}"
+        echo "Please make sure you exported to the correct location."
+        exit 1
+    fi
+
+    echo -e "\n${GREEN}Found exported app!${NC}"
+
+    # Verify it's notarized
+    echo -e "\n${YELLOW}Verifying notarization...${NC}"
+    if spctl -a -vv "$APP_PATH" 2>&1 | grep -q "accepted"; then
+        echo -e "${GREEN}✓ App is properly signed and notarized${NC}"
+    else
+        echo -e "${YELLOW}Warning: Could not verify notarization${NC}"
+        read -p "Continue anyway? (y/N): " -n 1 -r
+        echo
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Aborted."
+            exit 1
+        fi
+    fi
+
+    # Sparkle rejects an app that is only linker-signed: the bundle has no sealed resources, so
+    # its code signature is invalid. Without a Developer ID certificate, an ad-hoc signature over
+    # the whole bundle is enough for Sparkle's EdDSA check and for a test build to update itself.
+    if ! codesign --verify --deep --strict "$APP_PATH" 2>/dev/null; then
+        echo -e "${YELLOW}Ad-hoc signing the exported app (no Developer ID signature found)...${NC}"
+        codesign --force --deep --sign - "$APP_PATH"
+        codesign --verify --deep --strict "$APP_PATH"
+    fi
 fi
 
 # Create zip archive

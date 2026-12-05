@@ -5,7 +5,8 @@ This document describes how to create and publish a new release of Swiftify.
 ## Prerequisites
 
 - Xcode installed and working
-- **Apple Developer account** (paid, $99/year) configured in Xcode
+- **Apple Developer account** (paid, $99/year) configured in Xcode, for the notarized mode;
+  `./release.sh --free` needs no account
 - GitHub CLI (`gh`) installed and authenticated
 - Write access to the `revunix/Swiftify` repository
 - The Sparkle signing key in this Mac's login Keychain (see “Signing updates” below)
@@ -36,15 +37,24 @@ git commit -m "Prepare for v1.0 release"
 
 ### 3. Run the Release Script
 
+With a Developer ID certificate, for a notarized build:
+
 ```bash
 ./release.sh
 ```
 
-The script will guide you through the entire process with interactive prompts.
+Without an Apple Developer account:
 
-### 4. Follow the Interactive Steps
+```bash
+./release.sh --free
+```
 
-The script will pause at each step and provide clear instructions:
+`--free` builds the Release app on this Mac, ad-hoc signs it, and skips Xcode's Archive,
+notarization and export prompts. The ZIP, appcast and GitHub release are the same.
+
+### 4. Follow the Interactive Steps (Developer ID mode)
+
+Skip this step with `--free`. The script pauses at each step and provides clear instructions:
 
 #### Step 1: Create Archive
 - In Xcode, go to **Product → Archive**
@@ -71,8 +81,8 @@ The script will pause at each step and provide clear instructions:
 
 ### 5. Automatic Completion
 
-After you export the notarized app, the script automatically:
-- Verifies the app is properly signed and notarized
+After the export (or the free build), the script automatically:
+- Verifies the app is properly signed and notarized, or ad-hoc signs it in `--free` mode
 - Creates a ZIP file
 - Signs the ZIP with Sparkle's EdDSA key and adds it to `appcast.xml`
 - Uploads the ZIP to a GitHub release tagged `v{VERSION}`
@@ -120,13 +130,23 @@ Back the private key up somewhere safe, outside this repository:
 Losing it means existing users cannot be updated without rotating the key. Never commit the
 exported private key.
 
-#### Ad-hoc test builds
+#### Ad-hoc / free releases
 
-Without a Developer ID certificate, `release.sh` signs the exported app ad-hoc
-(`codesign --force --deep --sign -`). Sparkle accepts that as long as the archive has a valid
-EdDSA signature and the new app's own bundle signature has sealed resources; a linker-only
-signature is rejected as "improperly signed". Ad-hoc builds are not notarized, so macOS may
-still warn about them when they are downloaded by hand. Use them only to test the update flow.
+`./release.sh --free` needs no Apple Developer account. It builds the Release app, ad-hoc
+signs it (`codesign --force --deep --sign -`), and publishes it. Sparkle accepts the update
+because the archive is EdDSA signed and the new bundle has a valid ad-hoc signature with
+sealed resources; a linker-only signature is rejected as "improperly signed". This is the
+path v2.0.1 was published with.
+
+The trade-off is notarization: the first manual download of an ad-hoc build may be stopped by
+Gatekeeper. Users can right-click the app and choose **Open**, or clear the quarantine flag:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Swiftify.app
+```
+
+Updates from an already installed ad-hoc build work without that step; only a fresh download
+from the browser meets Gatekeeper. No $99/year membership is required for the updater.
 
 #### Testing an update
 
@@ -153,27 +173,27 @@ from the same page.
 ## What Gets Released?
 
 - **Archived app**: Optimized for Release (Product → Archive uses Release configuration)
-- **Code signing**: Signed with Developer ID Application certificate
-- **Notarization**: Notarized by Apple (no Gatekeeper warnings!)
+- **Code signing**: Signed with Developer ID Application certificate; ad-hoc with `--free`
+- **Notarization**: Notarized by Apple; none with `--free`, so Gatekeeper may warn on a first manual download
 - **Optimizations**: Full compiler optimizations enabled
 - **Architecture**: arm64 only (Apple Silicon)
-- **ZIP file**: Contains notarized `Swiftify.app` bundle
-- **Update feed**: `appcast.xml`, on the `v{VERSION}` and `latest` releases
+- **ZIP file**: Contains `Swiftify.app`, notarized or ad-hoc signed
+- **Update feed**: `appcast.xml`, with the changelog embedded as markdown, on the `v{VERSION}` and `latest` releases
 - **Location**: `revunix/Swiftify` releases
 
 ## Replacing an Existing Release
 
 If you need to replace an existing release (e.g., to fix signing issues):
 
-1. Run `./release.sh` as normal
+1. Run `./release.sh` or `./release.sh --free` as normal
 2. When prompted that the release already exists, type `y` to replace it
 3. The script will delete the old release and create a new one with the same version
 
 ## Verification
 
 Run an older build and choose **Check for Updates…**. It should find the new version, show
-its release notes from the GitHub release, and install and relaunch into it. The feed itself
-can be read in the browser:
+its release notes from the embedded appcast markdown, and install and relaunch into it. The
+feed itself can be read in the browser:
 
 ```
 https://github.com/revunix/Swiftify/releases/latest/download/appcast.xml
