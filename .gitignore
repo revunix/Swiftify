@@ -12,6 +12,7 @@ DerivedData/
 
 # Build artifacts
 build/
+.build/
 
 # macOS
 .DS_Store
