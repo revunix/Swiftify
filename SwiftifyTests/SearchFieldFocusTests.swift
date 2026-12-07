@@ -41,16 +41,21 @@ struct SearchFieldFocusTests {
 
     @Test(arguments: [NSEvent.EventType.leftMouseDown, .rightMouseDown])
     func `a click elsewhere in the window ends the search's editing`(type: NSEvent.EventType) {
-        edit(NSSearchField())
+        let field = NSSearchField()
+        edit(field)
+        window.makeKeyAndOrderFront(nil)
 
         endSearchEditing(onClickOf: click(type, at: NSPoint(x: 300, y: 40)))
-        #expect(window.firstResponder === window)
+        // `makeFirstResponder(nil)` lets AppKit put the window's field editor back; what matters
+        // is that the search field itself is no longer editing.
+        #expect((window.firstResponder as? NSText)?.delegate !== field)
     }
 
     /// The field's own clear button is inside it.
     @Test func `a click in the field leaves it editing`() {
         let field = NSSearchField()
         edit(field)
+        window.makeKeyAndOrderFront(nil)
 
         endSearchEditing(onClickOf: click(at: NSPoint(x: 200, y: 170)))
         #expect((window.firstResponder as? NSText)?.delegate === field)
@@ -60,6 +65,7 @@ struct SearchFieldFocusTests {
     @Test func `another text field keeps its editing`() {
         let field = NSTextField()
         edit(field)
+        window.makeKeyAndOrderFront(nil)
 
         endSearchEditing(onClickOf: click(at: NSPoint(x: 300, y: 40)))
         #expect((window.firstResponder as? NSText)?.delegate === field)

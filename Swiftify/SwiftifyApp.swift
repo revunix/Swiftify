@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_: Notification) {
         _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            focusSearchField(onClickOf: event)
             endSearchEditing(onClickOf: event)
             return event
         }
@@ -393,119 +394,31 @@ private struct NavigationHistoryMenuItems: View {
 
 // MARK: - Search Field Focus
 
-/// Focuses the toolbar's always-visible `.searchable` field. SwiftUI offers no API
-/// to focus an always-visible search field, so we make the underlying NSSearchField
-/// the window's first responder. No-op if the field can't be found.
+/// Focuses the window's search field, as ⌘F and the search page's own appearance do.
 @MainActor
 func focusToolbarSearchField() {
     let windows = NSApp.windows.sorted { $0.isKeyWindow && !$1.isKeyWindow }
     for window in windows where window.isVisible {
-        // The toolbar lives in the window frame view, above contentView.
-        if let field = firstSearchField(in: window.contentView?.superview ?? window.contentView) {
-            window.makeFirstResponder(field)
-            return
-        }
-    }
-}
-
-/// Makes the toolbar's search field a fixed width.
-///
-/// SwiftUI's `.searchable` offers no width — its field takes whatever the toolbar gives it — so
-/// the `NSSearchField` the toolbar hosts is constrained instead. Returns whether a field was
-/// found, so a caller can retry while the toolbar is still being built.
-@discardableResult
-@MainActor
-func setToolbarSearchFieldWidth(_ width: CGFloat) -> Bool {
-    let identifier = "swiftify.search.width"
-    let windows = NSApp.windows.sorted { $0.isKeyWindow && !$1.isKeyWindow }
-
-    for window in windows where window.isVisible {
         guard let field = firstSearchField(in: window.contentView?.superview ?? window.contentView) else {
             continue
         }
-
-        // The toolbar item owns the field's width. A constraint alone stays at the item's
-        // preferred width, which is what left the gap beside the sidebar.
-        if let item = window.toolbar?.items.first(where: isSearchToolbarItem) {
-            if let searchItem = item as? NSSearchToolbarItem {
-                searchItem.preferredWidthForSearchField = width
-            } else if item.responds(to: Selector(("setPreferredWidthForSearchField:"))) {
-                item.setValue(width, forKey: "preferredWidthForSearchField")
-            }
-            item.minSize.width = width
-            item.maxSize.width = width
-        }
-
-        if let existing = field.constraints.first(where: { $0.identifier == identifier }) {
-            existing.constant = width
-            return true
-        }
-
-        field.translatesAutoresizingMaskIntoConstraints = false
-        let constraint = field.widthAnchor.constraint(equalToConstant: width)
-        constraint.identifier = identifier
-        constraint.priority = .required
-        constraint.isActive = true
-        return true
+        window.makeFirstResponder(field)
+        return
     }
-
-    return false
 }
 
-/// SwiftUI keeps the playlist controls in the leading cluster, and puts them back there
-/// after any reorder. They are moved to sit against the search field, and again whenever
-/// SwiftUI rebuilds the toolbar.
-@discardableResult
+
+/// Ends the search field's editing from the app's side, as a click elsewhere does. The field
+/// keeps the focus through a section change — it is not part of the page — so opening another
+/// section would otherwise leave the suggestions hanging over it and Space typing into it.
 @MainActor
-func movePlaylistControlsBesideSearch() -> Bool {
-    guard !isReorderingPlaylistToolbar else { return false }
+func endToolbarSearchFieldEditing() {
     for window in NSApp.windows where window.isVisible {
-        guard let toolbar = window.toolbar else { continue }
-        let items = toolbar.items
-        guard let searchIndex = items.firstIndex(where: isSearchToolbarItem) else { continue }
-        let controlIndices = items.indices.filter {
-            items[$0].itemIdentifier.rawValue.hasPrefix("playlist.toolbar.") || isPlaylistControlItem(items[$0])
-        }
-        guard !controlIndices.isEmpty else { continue }
-
-        let beside = (searchIndex - controlIndices.count) ..< searchIndex
-        bindToolbarSeparatorToSidebar(in: window)
-        if Array(beside) == controlIndices { return true }
-
-        isReorderingPlaylistToolbar = true
-        let identifiers = controlIndices.map { items[$0].itemIdentifier }
-        for index in controlIndices.reversed() {
-            toolbar.removeItem(at: index)
-        }
-        guard let insertion = toolbar.items.firstIndex(where: isSearchToolbarItem) else {
-            isReorderingPlaylistToolbar = false
-            return false
-        }
-        for (offset, identifier) in identifiers.enumerated() {
-            toolbar.insertItem(withItemIdentifier: identifier, at: insertion + offset)
-        }
-        isReorderingPlaylistToolbar = false
-        return true
-    }
-    return false
-}
-
-private var isReorderingPlaylistToolbar = false
-private var playlistToolbarOrderObserver: NSObjectProtocol?
-
-/// SwiftUI rebuilds the toolbar and drops the controls back to the leading edge. Put them
-/// against the search field again on that rebuild.
-@MainActor
-func watchPlaylistToolbarOrder() {
-    guard playlistToolbarOrderObserver == nil else { return }
-    playlistToolbarOrderObserver = NotificationCenter.default.addObserver(
-        forName: Notification.Name("NSToolbarDidRemoveItemNotification"),
-        object: nil,
-        queue: .main,
-    ) { _ in
-        Task { @MainActor in
-            movePlaylistControlsBesideSearch()
-        }
+        guard let field = (window.firstResponder as? NSText)?.delegate as? NSSearchField else { continue }
+        window.endEditing(for: field)
+        window.makeFirstResponder(window)
+        NotificationCenter.default.post(name: .toolbarSearchFieldEditingEnded, object: nil)
+        return
     }
 }
 
@@ -527,26 +440,6 @@ func bindToolbarSeparatorToSidebar(in window: NSWindow? = nil) {
     }
 }
 
-/// Search width that leaves the same gap between the sidebar and the playlist controls as
-/// between the search field and the window's trailing edge.
-@MainActor
-func searchFieldWidthClearOfSidebar(preferred: CGFloat = 300) -> CGFloat {
-    let fallbackCluster: CGFloat = 148
-    for window in NSApp.windows where window.isVisible {
-        guard let content = window.contentView,
-              let field = firstSearchField(in: window.contentView?.superview ?? content)
-        else { continue }
-        let contentFrame = content.convert(content.bounds, to: nil)
-        let fieldFrame = field.convert(field.bounds, to: nil)
-        let rightGap = min(80, max(8, contentFrame.maxX - fieldFrame.maxX))
-        guard let sidebarRight = sidebarEdge(in: window) else { return preferred }
-        let cluster = playlistControlWidth(in: window.toolbar) ?? fallbackCluster
-        let width = contentFrame.maxX - sidebarRight - cluster - rightGap - rightGap
-        return max(preferred, width)
-    }
-    return preferred
-}
-
 /// Where the toolbar's search field sits inside the window's content, in the top-left
 /// coordinates a SwiftUI overlay uses: its leading edge, its width, and how far its bottom edge
 /// is from the content's top.
@@ -562,46 +455,18 @@ func searchFieldPlacementInContent() -> SearchFieldPlacement? {
               let field = firstSearchField(in: window.contentView?.superview ?? content)
         else { continue }
 
-        // The content layout rect is the window's area under the title bar, which is what the
-        // SwiftUI content is laid out in; both are in window coordinates, origin bottom-left.
-        let layout = window.contentLayoutRect
+        // Both rectangles in window coordinates, origin bottom-left: the field's, and the
+        // SwiftUI content's — which is the whole window, under the transparent title bar, and
+        // not `contentLayoutRect`, whose top is the title bar's leading edge, above it.
+        let contentRect = content.convert(content.bounds, to: nil)
         let fieldRect = field.convert(field.bounds, to: nil)
         return SearchFieldPlacement(
-            x: fieldRect.minX - layout.minX,
+            x: fieldRect.minX - contentRect.minX,
             width: fieldRect.width,
-            bottom: layout.maxY - fieldRect.minY,
+            bottom: contentRect.maxY - fieldRect.minY,
         )
     }
     return nil
-}
-
-/// The sidebar's trailing edge in window coordinates: the narrow leading column, not the
-/// full-width container that is the split view's first subview.
-private func sidebarEdge(in window: NSWindow) -> CGFloat? {
-    guard let split = verticalSplitView(in: window.contentView) else { return nil }
-    // The first subview is a full-width container. The sidebar is the narrow column at the
-    // leading edge.
-    let sidebar = split.subviews
-        .filter { view in
-            let width = view.frame.width
-            return width > 80 && width < split.bounds.width * 0.55 && view.frame.minX < 80
-        }
-        .min { $0.frame.minX < $1.frame.minX }
-    guard let sidebar, !split.isSubviewCollapsed(sidebar) else { return nil }
-    return sidebar.convert(sidebar.bounds, to: nil).maxX
-}
-
-
-private func playlistControlWidth(in toolbar: NSToolbar?) -> CGFloat? {
-    guard let toolbar else { return nil }
-    let items = toolbar.items.filter { $0.itemIdentifier.rawValue.hasPrefix("playlist.toolbar.") }
-    guard !items.isEmpty else { return nil }
-    let measured = items.compactMap { item -> CGFloat? in
-        let width = item.view?.bounds.width ?? 0
-        return width > 0 ? width : nil
-    }
-    if measured.count == items.count { return measured.reduce(0, +) }
-    return 148
 }
 
 private func verticalSplitView(in view: NSView?) -> NSSplitView? {
@@ -619,14 +484,24 @@ private func isSearchToolbarItem(_ item: NSToolbarItem) -> Bool {
     item is NSSearchToolbarItem || firstSearchField(in: item.view) != nil
 }
 
-private func isPlaylistControlItem(_ item: NSToolbarItem) -> Bool {
-    viewContainsMarker(item.view, "playlist.toolbar.")
-}
-
-private func viewContainsMarker(_ view: NSView?, _ prefix: String) -> Bool {
-    guard let view else { return false }
-    if view.accessibilityIdentifier().hasPrefix(prefix) { return true }
-    return view.subviews.contains { viewContainsMarker($0, prefix) }
+/// A click in the toolbar's search field. The toolbar keeps the first one, so the field only
+/// began editing on the second — a double-click. This focuses it on the first and shows the
+/// history under an empty field.
+func focusSearchField(onClickOf event: NSEvent) {
+    guard event.type == .leftMouseDown,
+          let window = event.window,
+          let field = firstSearchField(in: window.contentView?.superview ?? window.contentView),
+          field.bounds.contains(field.convert(event.locationInWindow, from: nil))
+    else { return }
+    if (window.firstResponder as? NSText)?.delegate !== field {
+        window.makeFirstResponder(field)
+    }
+    // After the click is delivered. The toolbar handles the first click itself and resigns
+    // the field before the panel can appear; the next turn is what a double-click's second
+    // click was doing by accident.
+    DispatchQueue.main.async {
+        (field as? OmniSearchField)?.onFocus?(true)
+    }
 }
 
 /// Ends the search field's editing on a click anywhere else in its window.
@@ -635,14 +510,21 @@ private func viewContainsMarker(_ view: NSView?, _ prefix: String) -> Bool {
 /// a click or ⌘F, it kept it: Space typed into the field and never reached the Playback menu's
 /// Play/Pause. In an AppKit window, the list clicked on would have taken the focus.
 func endSearchEditing(onClickOf event: NSEvent) {
-    guard let window = event.window,
+    guard !searchPanelHovered else { return }
+    // A click on the panel belongs to the panel: ending the editing there took the panel away
+    // before the row under the pointer could be picked.
+    guard let window = event.window ?? NSApp.keyWindow,
           let field = (window.firstResponder as? NSText)?.delegate as? NSSearchField,
           !field.bounds.contains(field.convert(event.locationInWindow, from: nil))
     else { return }
-    window.makeFirstResponder(nil)
+    // `makeFirstResponder(nil)` alone leaves the field editor in place in a SwiftUI-hosted
+    // window: end the editing on the field itself first, then give focus back to the window.
+    window.endEditing(for: field)
+    window.makeFirstResponder(window)
+    NotificationCenter.default.post(name: .toolbarSearchFieldEditingEnded, object: nil)
 }
 
-private func firstSearchField(in view: NSView?) -> NSSearchField? {
+func firstSearchField(in view: NSView?) -> NSSearchField? {
     guard let view else { return nil }
     if let field = view as? NSSearchField {
         return field

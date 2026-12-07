@@ -10,6 +10,10 @@ import SwiftUI
 extension Notification.Name {
     static let scrollToCurrentTrack = Notification.Name("scrollToCurrentTrack")
 
+    /// The toolbar's search field stopped being edited, from a click elsewhere or from the app
+    /// ending its editing as a section opens. What hangs under the field reads it to go away.
+    static let toolbarSearchFieldEditingEnded = Notification.Name("toolbarSearchFieldEditingEnded")
+
     // Toolbar menu actions
     static let showArtistUnfollowConfirmation = Notification.Name("showArtistUnfollowConfirmation")
     static let showPlaylistEditDetails = Notification.Name("showPlaylistEditDetails")
