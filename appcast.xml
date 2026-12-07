@@ -6,6 +6,19 @@
         <description>Swiftify updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.1.0</title>
+            <link>https://github.com/revunix/Swiftify</link>
+            <sparkle:version>13</sparkle:version>
+            <sparkle:shortVersionString>2.1.0</sparkle:shortVersionString>
+            <pubDate>Mon, 07 Dec 2026 18:45:25 +0000</pubDate>
+            <description sparkle:format="markdown">### Changed
+- **The search field stands beside Back and Forward, and the panel under it is the app's own.** SwiftUI's `.searchable` put its field where the system decided — centred in the whole toolbar, which spans the Now Playing drawer too, so the field and its suggestions sat over it. A `ToolbarSearchField` in the leading cluster, right of the arrows, never reaches the drawer. The panel under it is an omni search: the searches made before and the pages opened from them while the field is empty, then the search itself and songs, artists, albums and playlists — what this Mac already holds, then what Spotify found, a few of each kind. The arrow keys walk the marked row and Return opens it, or searches for the words in the field, and a click elsewhere in the window, a submitted search or another section ends the editing and with it the panel (`ToolbarSearchField`, `LoggedInSearchToolbarItem`, `SearchSuggestionsPanel`, `RecentSearchStore`, `LoggedInView`, `SwiftifyApp`).
+- **The Stats page leads with the range's first track.** Its cover now sits once at size on a card of its own — the band is tinted from that same cover — and the places under it are a card of rows two or three to a line, instead of ten equal rows that said nothing about which track Spotify put first. The band carries a second number beside the minutes, the plays this Mac has recorded; the artist cards are larger, and the albums wrap into a grid where the horizontal row hid eight of the ten behind an arrow. The weeks' chart spreads across its card so its bars fill the window, and the week's top track sits under it with its cover (`StatsView`, `Localizable.strings`).
+- **A song can be dragged onto a playlist, and Add to Playlist opens the picker.** Dropping a song on a playlist the account owns adds it. Add to Playlist no longer creates a new playlist; that stays on its own menu item (`TrackTable`, `TrackListRowView`, `SidebarView`).</description>
+            <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/revunix/Swiftify/releases/download/v2.1.0/Swiftify-2.1.0.zip" length="6157698" type="application/octet-stream" sparkle:edSignature="wRxSt0yNr8LciHpTXUpAplIIYeYU5F8q1AlkPzr5czdf5W22rNImuAppO+/JGyd0nSyl31pw4wMTQukyKfSfAg==" />
+        </item>
+        <item>
             <title>Version 2.0.1</title>
             <link>https://github.com/revunix/Swiftify</link>
             <sparkle:version>12</sparkle:version>
