@@ -13,6 +13,12 @@ import SwiftUI
 /// **Lists, not counts.** Spotify's client APIs answer *which* tracks, not how often — the
 /// listening numbers belong to a mobile-only service that refuses a desktop client, measured
 /// 2026-12-04. The one count here is the album tally, worked out from the tracks themselves.
+///
+/// **One cover leads.** The page used to draw ten equal rows, which said nothing about the track
+/// Spotify had put first: the range's first track is drawn once at size, and the places under it
+/// are a card of rows two or three to a line, as a chart's lower half reads in a magazine. The
+/// artists and albums keep the shelves' own cards, and the albums wrap into a grid, where the
+/// horizontal row hid eight of the ten behind an arrow.
 struct StatsView: View {
     @Environment(AppStore.self) private var store
     @Environment(SpotifyStatsService.self) private var statsService
@@ -20,11 +26,13 @@ struct StatsView: View {
 
     /// Kept across launches, as the start page's own range is.
     @AppStorage("statsRange") private var range: TopContentRange = .short
-    /// The probe page, which asks the phone app's own stats service.
-    @State private var showProbe = false
 
     /// How many rows the track list holds; the rest of Spotify's fifty are a scroll of covers.
     private static let trackLimit = 10
+    /// The cards' art: smaller than the start page's, which leads with one shelf at a time, and
+    /// large enough for the rank badge to sit on the cover rather than beside it.
+    private static let artistSize: CGFloat = 140
+    private static let albumSize: CGFloat = 150
 
     var body: some View {
         ScrollView {
@@ -44,64 +52,62 @@ struct StatsView: View {
 
     // MARK: - Hero
 
-    /// The page's band: its name, the range picker and the minutes this app has heard this
-    /// month, tinted by the range's top track. No account identity — the page is always about
-    /// the signed-in account.
+    /// The page's band: its name, the range picker and what this Mac has counted, tinted by the
+    /// range's top track. No account identity — the page is always about the signed-in account.
     private var hero: some View {
-        let minutes = history.minutesThisMonth { store.tracks[$0]?.durationMs }
         let topTrack = statsService.page(for: range).flatMap {
             $0.trackIds.first.flatMap { store.tracks[$0] }
         }
+        let minutes = history.minutesThisMonth { store.tracks[$0]?.durationMs }
+        let plays = history.entries.count
 
         return HeroBand(tintSource: topTrack?.images) {
-            HStack(alignment: .top, spacing: 20) {
+            HStack(alignment: .bottom, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("nav.stats")
-                        .font(.system(size: 32, weight: .bold))
+                        .font(.system(size: 34, weight: .bold))
                     Text("stats.via")
-                        .font(.subheadline)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
 
                     rangePicker
                         .padding(.top, 14)
                 }
 
-                Spacer(minLength: 12)
+                Spacer(minLength: 16)
 
-                VStack(alignment: .trailing, spacing: 10) {
+                // What the app knows for itself, beside what Spotify lists: the two numbers the
+                // band has, and the reason the page has a local half at all.
+                HStack(alignment: .bottom, spacing: 10) {
                     if minutes > 0 {
-                        minutesTile(minutes)
+                        countTile(minutes, Text("stats.month.label"))
                     }
-
-                    // A diagnostic, not a feature: the phone app's stats service, asked from here.
-                    Button {
-                        showProbe = true
-                    } label: {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .foregroundStyle(.secondary)
+                    if plays > 0 {
+                        countTile(plays, Text("stats.plays.label"))
                     }
-                    .buttonStyle(.plain)
-                    .help("stats.probe.open")
                 }
             }
         }
-        .sheet(isPresented: $showProbe) {
-            StatsProbeView()
-        }
     }
 
-    /// What this Mac has heard this month, as a tile in the band: the number over what it counts.
-    private func minutesTile(_ minutes: Int) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(verbatim: "\(minutes)")
-                .font(.system(size: 28, weight: .bold).monospacedDigit())
-            Text("stats.month.label")
+    /// One of the band's numbers: the figure over what it counts.
+    private func countTile(_ value: Int, _ label: Text) -> some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(value, format: .number)
+                .font(.system(size: 26, weight: .bold))
+                .monospacedDigit()
+            label
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+        }
     }
 
     // MARK: - Range
@@ -142,17 +148,7 @@ struct StatsView: View {
     @ViewBuilder
     private var content: some View {
         if let failure = statsService.failure(for: range) {
-            ContentUnavailableView {
-                Label("stats.failed.title", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(failure)
-            } actions: {
-                Button("action.try_again") {
-                    Task { await statsService.load(range: range, forceRefresh: true) }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
+            failureState(failure)
         } else if let page = statsService.page(for: range) {
             if page.trackIds.isEmpty, page.artistIds.isEmpty {
                 ContentUnavailableView("stats.empty", systemImage: "chart.bar")
@@ -171,31 +167,41 @@ struct StatsView: View {
         }
     }
 
+    /// Spotify's own reason, and the one button that answers it.
+    private func failureState(_ failure: String) -> some View {
+        ContentUnavailableView {
+            Label("stats.failed.title", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(failure)
+        } actions: {
+            Button("action.try_again") {
+                Task { await statsService.load(range: range, forceRefresh: true) }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
     // MARK: - Top Tracks
 
+    /// The range's tracks: the first on a card of its own, the places under it as rows.
     private func topTracksSection(_ page: SpotifyStatsService.Page) -> some View {
         let tracks = page.trackIds.prefix(Self.trackLimit).compactMap { store.tracks[$0] }
 
         return LazyVStack(alignment: .leading, spacing: 0) {
-            SectionHeader(Text("stats.top_tracks"))
+            if !tracks.isEmpty {
+                SectionHeader(Text("stats.top_tracks"))
 
-            VStack(spacing: 0) {
-                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    StatsTrackRow(track: track, rank: index + 1)
-
-                    if index < tracks.count - 1 {
-                        // A hairline from the artwork's edge, as the song lists draw theirs.
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.08))
-                            .frame(height: 1)
-                            .padding(.leading, 48)
-                            .padding(.trailing, 18)
+                VStack(spacing: 10) {
+                    if let lead = tracks.first {
+                        FeaturedTrackCard(track: lead)
+                    }
+                    if tracks.count > 1 {
+                        StatsTrackGrid(tracks: Array(tracks.dropFirst()))
                     }
                 }
+                .padding(.horizontal, 28)
             }
-            .padding(.vertical, 6)
-            .glassCard(cornerRadius: 14)
-            .padding(.horizontal, 28)
         }
     }
 
@@ -209,13 +215,17 @@ struct StatsView: View {
         return LazyVStack(alignment: .leading, spacing: 0) {
             if !ranked.isEmpty {
                 SectionHeader(Text("stats.top_artists"))
-                CardRow(items: ranked) { RankedArtistCard(ranked: $0) }
+                CardRow(items: ranked) { ranked in
+                    RankedArtistCard(ranked: ranked, size: Self.artistSize)
+                }
             }
         }
     }
 
     // MARK: - Top Albums
 
+    /// The albums as a grid rather than a row: ten covers on one page say more about a year's
+    /// listening than ten behind an arrow, and the album tally has no order to page through.
     private func topAlbumsSection(_ page: SpotifyStatsService.Page) -> some View {
         let ranked = page.albums.enumerated()
             .map { RankedAlbum(rank: $0 + 1, album: $1) }
@@ -223,7 +233,11 @@ struct StatsView: View {
         return LazyVStack(alignment: .leading, spacing: 0) {
             if !ranked.isEmpty {
                 SectionHeader(Text("stats.top_albums"))
-                CardRow(items: ranked) { RankedAlbumCard(ranked: $0) }
+                CardGrid {
+                    ForEach(ranked) { ranked in
+                        RankedAlbumCard(ranked: ranked, size: Self.albumSize)
+                    }
+                }
             }
         }
     }
@@ -253,31 +267,161 @@ struct StatsView: View {
                     WeeksChart(weeks: weeks, store: store)
 
                     if let latestTop {
-                        HStack(spacing: 6) {
-                            Image(systemName: "music.note")
-                                .foregroundStyle(.secondary)
-                            Text("stats.week.top")
-                            Text(latestTop.name)
-                                .fontWeight(.medium)
-                                .lineLimit(1)
-                            Text(verbatim: "·")
-                                .foregroundStyle(.tertiary)
-                            Text(latestTop.artistName)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .font(.caption)
+                        Divider()
+                            .opacity(0.6)
+                        weekTop(latestTop)
                     }
                 }
-                .padding(16)
-                .glassCard(cornerRadius: 14)
+                .padding(18)
+                .glassCard(cornerRadius: 16)
                 .padding(.horizontal, 28)
             }
         }
     }
+
+    /// The week's most played, under the chart: its cover, what it is, and who plays it.
+    private func weekTop(_ track: Track) -> some View {
+        HStack(spacing: 10) {
+            Artwork(
+                images: track.images,
+                size: 34,
+                shape: AnyShape(.rect(cornerRadius: 5)),
+                symbol: "music.note",
+                symbolFont: .caption,
+            )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("stats.week.top")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 5) {
+                    Text(track.name)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                    Text(verbatim: "·")
+                        .foregroundStyle(.tertiary)
+                    Text(track.artistName)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - The range's first track
+
+/// The track Spotify put first: its cover at size, its name over its artist and album, and the
+/// play it is there for. One card leads the page, as a detail page's header leads its own.
+private struct FeaturedTrackCard: View {
+    let track: Track
+
+    @Environment(PlaybackViewModel.self) private var playbackViewModel
+    @Environment(\.appAccent) private var accent
+    @State private var isHovering = false
+
+    private static let artSize: CGFloat = 104
+    private static let artworkShape = AnyShape(.rect(cornerRadius: 10))
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Artwork(
+                images: track.images,
+                size: Self.artSize,
+                shape: Self.artworkShape,
+                symbol: "music.note",
+                symbolFont: .system(size: 34),
+                shadowRadius: 9,
+            )
+            .overlay(alignment: .topLeading) {
+                RankBadge(rank: 1)
+                    .padding(7)
+                    .allowsHitTesting(false)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.name)
+                    .font(.system(size: 20, weight: .semibold))
+                    .lineLimit(2)
+
+                Text(track.artistName)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Text(track.durationFormatted)
+                        .monospacedDigit()
+                    if let album = track.albumName, !album.isEmpty {
+                        Text(verbatim: "·")
+                        Text(album)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(.top, 2)
+            }
+
+            Spacer(minLength: 12)
+
+            Button(action: play) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .help("action.play")
+            .accessibilityLabel("action.play")
+        }
+        .padding(14)
+        .glassCard(cornerRadius: 16, tint: isHovering ? accent.opacity(0.10) : nil)
+        .contentShape(.rect(cornerRadius: 16))
+        .onHover { isHovering = $0 }
+        .onTapGesture(perform: play)
+        .opacity(track.isPlayable ? 1 : 0.5)
+        .help(ifAny: track.unplayableMessage)
+    }
+
+    private func play() {
+        if let message = track.unplayableMessage {
+            playbackViewModel.errorMessage = message
+            return
+        }
+        Task { await playbackViewModel.play(uri: track.uri) }
+    }
 }
 
 // MARK: - Rows
+
+/// The places under the first, two or three to a line on a wide page: one card of rows, each
+/// carrying its rank. Nine rows in one column made a page of scrolling; a grid of them reads at
+/// a glance and leaves the shelves above the fold.
+private struct StatsTrackGrid: View {
+    let tracks: [Track]
+
+    /// The place the second track holds, which is what the row above the grid took: the grid
+    /// counts on from it.
+    private static let firstRank = 2
+
+    private static let columns = [GridItem(.adaptive(minimum: 300), spacing: 4, alignment: .leading)]
+
+    var body: some View {
+        LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 2) {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                StatsTrackRow(track: track, rank: Self.firstRank + index)
+            }
+        }
+        .padding(6)
+        .glassCard(cornerRadius: 16)
+    }
+}
 
 /// One of the most played tracks: its rank, its cover, and the play it is there for.
 private struct StatsTrackRow: View {
@@ -287,13 +431,14 @@ private struct StatsTrackRow: View {
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @State private var isHovering = false
 
+    private static let artSize: CGFloat = 40
     private static let artworkShape = AnyShape(.rect(cornerRadius: 5))
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             // The places at the top carry the accent; the rest are a quiet column.
-            Text(rank.description)
-                .font(.callout.weight(rank <= 3 ? .bold : .regular))
+            Text(rank, format: .number)
+                .font(.callout.weight(rank <= 3 ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(rank <= 3 ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary))
                 .frame(width: 18, alignment: .trailing)
@@ -301,18 +446,18 @@ private struct StatsTrackRow: View {
             // The cover stays; on hover the play glyph sits over it, as the song lists do.
             Artwork(
                 images: track.images,
-                size: 44,
+                size: Self.artSize,
                 shape: Self.artworkShape,
                 symbol: "music.note",
-                symbolFont: .system(size: 15),
+                symbolFont: .system(size: 14),
             )
             .overlay {
                 if isHovering {
                     Button(action: play) {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
+                            .frame(width: Self.artSize, height: Self.artSize)
                             .background(.black.opacity(0.38), in: Self.artworkShape)
                             .contentShape(.rect)
                     }
@@ -321,9 +466,9 @@ private struct StatsTrackRow: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(track.name)
-                    .font(.body.weight(.medium))
+                    .font(.callout.weight(.medium))
                     .lineLimit(1)
                 Text(track.artistName)
                     .font(.caption)
@@ -338,17 +483,21 @@ private struct StatsTrackRow: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(isHovering ? Color.primary.opacity(0.05) : Color.clear, in: .rect(cornerRadius: 10))
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(isHovering ? 0.06 : 0), in: .rect(cornerRadius: 9))
         .contentShape(.rect)
         .onHover { isHovering = $0 }
         .onTapGesture(perform: play)
-        .help("action.play")
+        .opacity(track.isPlayable ? 1 : 0.5)
+        .help(ifAny: track.unplayableMessage)
     }
 
     private func play() {
+        if let message = track.unplayableMessage {
+            playbackViewModel.errorMessage = message
+            return
+        }
         Task { await playbackViewModel.play(uri: track.uri) }
     }
 }
@@ -373,9 +522,10 @@ private struct RankedAlbum: Identifiable {
 
 private struct RankedArtistCard: View {
     let ranked: RankedArtist
+    var size = Artwork.cardSize
 
     var body: some View {
-        ArtistCard(artist: ranked.artist)
+        ArtistCard(artist: ranked.artist, size: size)
             .overlay(alignment: .topLeading) {
                 RankBadge(rank: ranked.rank)
                     .padding(8)
@@ -386,6 +536,7 @@ private struct RankedArtistCard: View {
 
 private struct RankedAlbumCard: View {
     let ranked: RankedAlbum
+    var size = Artwork.cardSize
 
     var body: some View {
         AlbumCard(
@@ -393,6 +544,7 @@ private struct RankedAlbumCard: View {
             name: ranked.album.name,
             subtitle: localizedNumberString("stats.album.tracks", ranked.album.trackCount),
             images: ranked.album.images,
+            size: size,
         )
         .overlay(alignment: .topLeading) {
             RankBadge(rank: ranked.rank)
@@ -431,8 +583,8 @@ private struct WeeksChart: View {
 
     @Environment(\.appAccent) private var accent
 
-    private let barWidth: CGFloat = 36
-    private let maxHeight: CGFloat = 96
+    private let barWidth: CGFloat = 38
+    private let maxHeight: CGFloat = 104
 
     var body: some View {
         let sorted = weeks.sorted { $0.start < $1.start }
@@ -440,40 +592,34 @@ private struct WeeksChart: View {
 
         HStack(alignment: .bottom, spacing: 8) {
             ForEach(sorted) { week in
-                let fraction = CGFloat(week.plays) / CGFloat(peak)
+                let fraction = CGFloat(week.plays) / CGFloat(max(peak, 1))
                 let isLatest = week.id == sorted.last?.id
 
-                VStack(spacing: 4) {
+                VStack(spacing: 5) {
                     // Every bar carries its count; the tooltip names the top track.
-                    Text(verbatim: "\(week.plays)")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(isLatest ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary))
+                    Text(week.plays, format: .number)
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(isLatest ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
 
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isLatest ? AnyShapeStyle(accentGradient) : AnyShapeStyle(Color.primary.opacity(0.18)))
-                        .frame(width: barWidth, height: max(8, maxHeight * fraction))
-                        .overlay(alignment: .bottom) {
-                            if isLatest {
-                                // A hairline foot, so the current week reads as "now".
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(.tint)
-                                    .frame(width: barWidth, height: 2)
-                                    .offset(y: 4)
-                            }
-                        }
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isLatest ? AnyShapeStyle(accentGradient) : AnyShapeStyle(Color.primary.opacity(0.16)))
+                        .frame(width: barWidth, height: max(6, maxHeight * fraction))
                         .help(barHelp(week))
 
                     Text(weekShort(week.start))
-                        .font(.system(size: 9))
+                        .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                         .frame(width: barWidth)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.75)
                 }
+                // The bars share the card's width rather than bunching at its left edge, which
+                // is what a chart of eight weeks in a wide window otherwise does.
+                .frame(maxWidth: .infinity)
                 .padding(.top, 4)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
     }
 
     /// The current week's bars: the page's accent, fading toward its base.

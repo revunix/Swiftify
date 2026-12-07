@@ -15,6 +15,13 @@ enum CoverPalette {
     /// cover — does not decode the image again.
     private static var cache: [URL: Color] = [:]
 
+    /// The colour already read for a cover, without waiting for the image: a page opened again —
+    /// or a playlist's row beside it — takes the colour it had, not a neutral page for a beat.
+    static func cachedTint(for images: ImageSet, points: CGFloat = 240) -> Color? {
+        guard let url = images.url(for: points) else { return nil }
+        return cache[url]
+    }
+
     static func tint(for images: ImageSet, points: CGFloat = 240) async -> Color? {
         guard let url = images.url(for: points) else { return nil }
         if let cached = cache[url] {
@@ -147,6 +154,16 @@ private struct DrawerBackdrop: ViewModifier {
     }
 }
 
+/// The colour of the page on screen, passed up to the window so the sidebar can take it as well.
+/// A page without a cover emits nothing, so the sidebar goes back to the window's glass.
+struct PageTintKey: PreferenceKey {
+    static let defaultValue: Color? = nil
+
+    static func reduce(value: inout Color?, nextValue: () -> Color?) {
+        value = nextValue() ?? value
+    }
+}
+
 private struct CoverBackdrop: ViewModifier {
     let images: ImageSet
     var intensity: Double = 1
@@ -154,17 +171,23 @@ private struct CoverBackdrop: ViewModifier {
     @State private var tint: Color?
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The colour the page takes, before the cover has been read again: the one its url already
+    /// gave, so a page opened a second time is tinted on its first frame.
+    private var colour: Color? {
+        tint ?? CoverPalette.cachedTint(for: images)
+    }
+
     func body(content: Content) -> some View {
         content
             .background {
                 LinearGradient(
                     stops: [
                         .init(
-                            color: tint.colour(strength: (colorScheme == .dark ? 0.85 : 0.30) * intensity),
+                            color: colour.colour(strength: (colorScheme == .dark ? 0.85 : 0.30) * intensity),
                             location: 0,
                         ),
                         .init(
-                            color: tint.colour(strength: (colorScheme == .dark ? 0.45 : 0.16) * intensity),
+                            color: colour.colour(strength: (colorScheme == .dark ? 0.45 : 0.16) * intensity),
                             location: 0.55,
                         ),
                         .init(color: .clear, location: 1),
@@ -173,10 +196,36 @@ private struct CoverBackdrop: ViewModifier {
                     endPoint: .bottom,
                 )
                 .ignoresSafeArea()
+                // The same fade as the sidebar's backdrop, which takes this colour: without it the
+                // page switched at once and the sidebar followed a beat later.
+                .animation(.smooth(duration: 0.3), value: colour)
             }
             .task(id: images) {
                 tint = await CoverPalette.tint(for: images)
             }
+            .preference(key: PageTintKey.self, value: colour)
+    }
+}
+
+/// The sidebar's backdrop: the page's cover colour, with the same fade as the page's own backdrop,
+/// so the two columns read as one surface.
+struct SidebarBackdrop: View {
+    let tint: Color?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: tint.colour(strength: colorScheme == .dark ? 0.85 : 0.30), location: 0),
+                .init(color: tint.colour(strength: colorScheme == .dark ? 0.45 : 0.16), location: 0.55),
+                .init(color: .clear, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom,
+        )
+        .ignoresSafeArea()
+        .animation(.smooth(duration: 0.3), value: tint)
     }
 }
 
