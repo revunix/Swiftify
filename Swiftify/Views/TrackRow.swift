@@ -180,6 +180,7 @@ struct TrackRow: View {
             onAdded: showSuccessFeedback,
         )
         .addToPlaylistPicker(isPresented: $showPlaylistPicker, track: track)
+        .draggable(SongDrag(trackId: track.id, reorderId: track.id))
     }
 
     /// Plays the row's track. One Spotify will not play starts nothing: played, it would only

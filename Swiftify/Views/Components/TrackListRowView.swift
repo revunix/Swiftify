@@ -49,6 +49,7 @@ struct TrackListRowView: View {
     @Environment(\.appAccent) private var accent
 
     @State private var isHovering = false
+    @State private var showPlaylistPicker = false
 
     private static let artworkShape = AnyShape(.rect(cornerRadius: 4))
 
@@ -188,6 +189,7 @@ struct TrackListRowView: View {
                     currentSection: currentSection,
                     selectionId: selectionId,
                     newPlaylist: onNewPlaylist,
+                    addToPlaylist: { showPlaylistPicker = true },
                     showInfo: onInfo,
                     showsSecondaryActions: isHovering || isSelected,
                     showsHeart: false,
@@ -228,9 +230,12 @@ struct TrackListRowView: View {
                 row: row,
                 currentSection: currentSection,
                 selectionId: selectionId,
+                addToPlaylist: { showPlaylistPicker = true },
                 newPlaylist: onNewPlaylist,
             )
         }
+        .addToPlaylistPicker(isPresented: $showPlaylistPicker, track: row.track)
+        .draggable(SongDrag(trackId: row.track.id, reorderId: row.id))
         .opacity(row.track.isPlayable ? 1 : 0.5)
         // Temporary: one line for a row whose song is the one playing but whose identities do
         // not meet, which is the case that leaves a row unmarked.

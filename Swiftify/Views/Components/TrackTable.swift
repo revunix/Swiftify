@@ -39,6 +39,7 @@ struct TrackTableRow: Identifiable {
         track.durationMs
     }
 
+
     /// Whether this row is the one playing.
     ///
     /// **Position wins over uri where the list knows it.** A list can legitimately hold the
@@ -53,6 +54,17 @@ struct TrackTableRow: Identifiable {
             return id == currentRowId
         }
         return track.uri == playingUri
+    }
+}
+
+/// A song being dragged: the track to file into a playlist, and the row id a reorder still uses.
+struct SongDrag: Codable, Transferable, Sendable {
+    var trackId: String
+    var reorderId: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json)
+        ProxyRepresentation(exporting: \.reorderId)
     }
 }
 
@@ -95,6 +107,8 @@ struct TrackTable: View {
     /// The track the menu's "New Playlist…" was chosen for. Held here: a menu's content cannot
     /// present anything of its own.
     @State private var newPlaylistTrackId: String?
+    /// The track the menu's "Add to Playlist" was chosen for.
+    @State private var pickerTrack: Track?
     /// The row whose Song Info sheet is open.
     @State private var infoRow: TrackTableRow?
 
@@ -153,11 +167,14 @@ struct TrackTable: View {
             .width(56)
 
             TableColumn(Text(verbatim: "")) { row in
-                RowActions(row: row, currentSection: currentSection, selectionId: selectionId) {
-                    newPlaylistTrackId = row.track.id
-                } showInfo: {
-                    infoRow = row
-                }
+                RowActions(
+                    row: row,
+                    currentSection: currentSection,
+                    selectionId: selectionId,
+                    newPlaylist: { newPlaylistTrackId = row.track.id },
+                    addToPlaylist: { pickerTrack = row.track },
+                    showInfo: { infoRow = row },
+                )
                 .modifier(cellEnvironment)
             }
             .width(76)
@@ -166,7 +183,7 @@ struct TrackTable: View {
             // in it; a page that lets them move says so with `reorder`.
             ForEach(sortedRows) { row in
                 TableRow(row)
-                    .draggable(row.id)
+                    .draggable(SongDrag(trackId: row.track.id, reorderId: row.id))
             }
             .onInsert(of: [.plainText]) { index, providers in
                 guard let reorder, isInListOrder, let provider = providers.first else { return }
@@ -178,7 +195,12 @@ struct TrackTable: View {
         }
         .contextMenu(forSelectionType: TrackTableRow.ID.self) { ids in
             if let row = row(for: ids) {
-                RowMenu(row: row, currentSection: currentSection, selectionId: selectionId) {
+                RowMenu(
+                    row: row,
+                    currentSection: currentSection,
+                    selectionId: selectionId,
+                    addToPlaylist: { pickerTrack = row.track },
+                ) {
                     newPlaylistTrackId = row.track.id
                 }
                 .modifier(cellEnvironment)
@@ -203,6 +225,10 @@ struct TrackTable: View {
             }),
             trackId: newPlaylistTrackId,
             onAdded: {},
+        )
+        .addToPlaylistPicker(
+            isPresented: Binding(get: { pickerTrack != nil }, set: { if !$0 { pickerTrack = nil } }),
+            track: pickerTrack,
         )
         .sheet(item: $infoRow) { row in
             TrackInfoView(track: row.track, addedAt: row.addedAt)
@@ -343,6 +369,7 @@ struct RowActions: View {
     let currentSection: NavigationItem
     let selectionId: String?
     let newPlaylist: () -> Void
+    let addToPlaylist: () -> Void
     let showInfo: () -> Void
     var showsSecondaryActions = true
     /// False where the row already carries the favourite heart in its own column.
@@ -385,7 +412,13 @@ struct RowActions: View {
             }
 
             Menu {
-                RowMenu(row: row, currentSection: currentSection, selectionId: selectionId, newPlaylist: newPlaylist)
+                RowMenu(
+                    row: row,
+                    currentSection: currentSection,
+                    selectionId: selectionId,
+                    addToPlaylist: addToPlaylist,
+                    newPlaylist: newPlaylist,
+                )
             } label: {
                 Label("action.more", systemImage: "ellipsis")
                     .labelStyle(.iconOnly)
@@ -399,11 +432,12 @@ struct RowActions: View {
     }
 }
 
-/// The track menu for a row. "New Playlist…" hands the track to the table, which shows the prompt.
+/// The track menu for a row. The table presents both sheets: a menu cannot.
 struct RowMenu: View {
     let row: TrackTableRow
     let currentSection: NavigationItem
     let selectionId: String?
+    let addToPlaylist: () -> Void
     let newPlaylist: () -> Void
 
     var body: some View {
@@ -419,7 +453,7 @@ struct RowMenu: View {
             }),
             showPlaylistPicker: Binding(get: { false }, set: {
                 if $0 {
-                    newPlaylist()
+                    addToPlaylist()
                 }
             }),
         )

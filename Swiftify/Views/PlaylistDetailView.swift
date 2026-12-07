@@ -211,14 +211,16 @@ struct PlaylistDetailView: View {
                                     onNewPlaylist: { newPlaylistTrackId = row.track.id },
                                     onInfo: { infoRow = row },
                                 )
-                                .draggable(row.id)
+                                .draggable(SongDrag(trackId: row.track.id, reorderId: row.id))
                                 // Onto a row puts the dragged one before it; a sorted or filtered
                                 // page has no list order to insert into.
-                                .dropDestination(for: String.self) { ids, _ in
-                                    guard controls.sortColumn == nil, controls.filter.isEmpty, isOwner, let id = ids.first else {
+                                .dropDestination(for: SongDrag.self) { drags, _ in
+                                    guard controls.sortColumn == nil, controls.filter.isEmpty, isOwner,
+                                          let drag = drags.first
+                                    else {
                                         return false
                                     }
-                                    move(uid: id, toInsertionIndex: index)
+                                    move(uid: drag.reorderId, toInsertionIndex: index)
                                     return true
                                 }
                             }
@@ -227,9 +229,9 @@ struct PlaylistDetailView: View {
                                 // Past the last row, where there is nothing to drop onto.
                                 Color.clear
                                     .frame(height: 28)
-                                    .dropDestination(for: String.self) { ids, _ in
-                                        guard let id = ids.first else { return false }
-                                        move(uid: id, toInsertionIndex: rows.count)
+                                    .dropDestination(for: SongDrag.self) { drags, _ in
+                                        guard let drag = drags.first else { return false }
+                                        move(uid: drag.reorderId, toInsertionIndex: rows.count)
                                         return true
                                     }
                             }

@@ -125,6 +125,7 @@ struct SidebarView: View {
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @Environment(\.appAccent) private var accent
+    @Environment(\.colorScheme) private var colorScheme
 
     private static let mainNavItems: [NavigationItem] = [.startpage, .searchResults, .stats, .queue, .speakers]
     private static let libraryNavItems: [NavigationItem] = [.favorites, .albums]
@@ -138,6 +139,10 @@ struct SidebarView: View {
 
     @State private var expandedFolders: Set<String> = []
     @State private var showNewPlaylist = false
+    /// Which of a playlist's two rows the last click came from: its pin, or its row in the tree.
+    /// The row clicked is the one marked, where before a pinned playlist always lit its pin — so a
+    /// click on the row in the tree lit a row somewhere else in the sidebar.
+    @State private var clickedPlaylistRow: (playlistId: String, isPin: Bool)?
 
     /// The list's own selection, which is a playlist while one is open: the playlists are rows
     /// of the sidebar rather than a section with a list of its own.
@@ -159,7 +164,11 @@ struct SidebarView: View {
                 navigationCoordinator.selectNavigationItem(.playlists)
             case let .section(item):
                 selection = item
-            case let .playlist(playlistId), let .pinnedPlaylist(playlistId):
+            case let .playlist(playlistId):
+                clickedPlaylistRow = (playlistId, false)
+                navigationCoordinator.navigateToPlaylistSection(playlistId: playlistId)
+            case let .pinnedPlaylist(playlistId):
+                clickedPlaylistRow = (playlistId, true)
                 navigationCoordinator.navigateToPlaylistSection(playlistId: playlistId)
             case nil:
                 break
@@ -256,7 +265,11 @@ struct SidebarView: View {
                     // Not the list's selection: this row and the same playlist's row in the tree
                     // carry the same value, and a `List` highlights every row that carries it —
                     // so clicking a pin lit up two rows at once. The pin navigates instead.
-                    PlaylistSidebarRow(playlist: playlist, isPin: true)
+                    PlaylistSidebarRow(
+                        playlist: playlist,
+                        isPin: true,
+                        isSelected: isMarked(playlist.id, isPin: true),
+                    )
                         .padding(.leading, Self.treeInset)
                         .padding(.vertical, 2)
                 }
@@ -300,7 +313,10 @@ struct SidebarView: View {
                     .padding(.vertical, 2)
 
                     ForEach(store.userPlaylists) { playlist in
-                        playlistLink(for: playlist)
+                        PlaylistSidebarRow(
+                            playlist: playlist,
+                            isSelected: isMarked(playlist.id, isPin: false),
+                        )
                     }
 
                     LoadMoreRow(pagination: store.playlistsPagination) {
@@ -343,10 +359,6 @@ struct SidebarView: View {
                 hideSidebarSelectionHighlight()
             }
         }
-    }
-
-    private func playlistLink(for playlist: Playlist) -> some View {
-        PlaylistSidebarRow(playlist: playlist)
     }
 
     // MARK: - The playlist tree
@@ -411,9 +423,12 @@ struct SidebarView: View {
         switch item {
         case let .playlist(id, depth, _):
             if let playlist = store.playlists[id] {
-                PlaylistSidebarRow(playlist: playlist)
-                    .padding(.leading, CGFloat(depth) * 14 + Self.treeInset)
-                    .padding(.vertical, 2)
+                PlaylistSidebarRow(
+                    playlist: playlist,
+                    isSelected: isMarked(playlist.id, isPin: false),
+                )
+                .padding(.leading, CGFloat(depth) * 14 + Self.treeInset)
+                .padding(.vertical, 2)
             }
 
         case let .folder(uri, depth, _):
@@ -552,15 +567,16 @@ struct SidebarView: View {
             Button {
                 showNewPlaylist = true
             } label: {
-                // The system's glass button, not an effect of our own: `glassEffect` drew its
-                // pressed state to a shape of its own, which came out clipped at this size.
+                // The glass is drawn here rather than by a button style, as the footer's is: a
+                // style picks its ink from its tint, which came out black over the sidebar.
                 Image(systemName: "plus")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(.secondary)
                     .frame(width: 20, height: 20)
+                    .padding(3)
+                    .glassEffect(.regular.interactive(), in: .circle)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
             .controlSize(.mini)
             .help("playlist.new.title")
             // A section header ends where the sidebar's scroll area does, which puts a control on
@@ -574,6 +590,16 @@ struct SidebarView: View {
     /// The playlists pinned into the Library, in the order they were pinned.
     private var pinnedPlaylists: [Playlist] {
         PlaylistOrderStore.shared.pins.compactMap { store.playlists[$0] }
+    }
+
+    /// Whether one of a playlist's rows is the marked one: the row last clicked, or — a playlist
+    /// opened from elsewhere, as from a search result — its pin when it has one.
+    private func isMarked(_ playlistId: String, isPin: Bool) -> Bool {
+        guard navigationCoordinator.selectedPlaylistId == playlistId else { return false }
+        if let clicked = clickedPlaylistRow, clicked.playlistId == playlistId {
+            return clicked.isPin == isPin
+        }
+        return PlaylistOrderStore.shared.isPinned(playlistId) == isPin
     }
 
     private func navigationLink(for item: NavigationItem) -> some View {
@@ -620,21 +646,31 @@ struct SidebarView: View {
                     }
                 } label: {
                     Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13))
+                        // The secondary ink Apple Music's footer controls use: a light grey in both
+                        // appearances. The system's glass style picks the ink from its tint, which
+                        // is what came out black; the glass drawn here leaves the label's own.
+                        .foregroundStyle(.secondary)
                         .frame(width: Self.footerButton, height: Self.footerButton)
+                        // The glass takes a few points more than the glyph, as the system's glass
+                        // button did around its label: drawn to the frame, the control read smaller.
+                        .padding(3)
+                        .glassEffect(.regular.interactive(), in: .circle)
                         .contentShape(.circle)
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.plain)
                 .disabled(onRefresh == nil)
                 .help("menu.refresh")
 
                 SettingsLink {
                     Label("nav.settings", systemImage: "gearshape")
                         .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
                         .frame(width: Self.footerButton, height: Self.footerButton)
+                        .padding(3)
+                        .glassEffect(.regular.interactive(), in: .circle)
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.plain)
                 .help("nav.settings")
                 .named("nav.settings")
             }
@@ -658,6 +694,7 @@ struct SidebarView: View {
                 ProfileAvatarView(userProfile: userProfile, size: 20)
                 Text(userProfile?.displayName ?? String(localized: "nav.profile"))
                     .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     // A line of text centres on its line box, which reads a point low beside a
@@ -671,15 +708,20 @@ struct SidebarView: View {
             // and the name together, so neither drifts when the avatar is an image one launch and
             // initials the next.
             .frame(height: Self.footerButton)
+            // The same room around the row as the two circles have, so the three controls stand
+            // one height again.
+            .padding(.vertical, 3)
+            .glassEffect(
+                selection == .profile
+                    ? .regular.tint(accent).interactive()
+                    : .regular.interactive(),
+                in: .capsule,
+            )
             .contentShape(.capsule)
         }
-        .buttonBorderShape(.capsule)
-
-        if selection == .profile {
-            button.buttonStyle(.glassProminent)
-        } else {
-            button.buttonStyle(.glass)
-        }
+        // The glass is drawn by the label, not by a button style: the system's glass style picks
+        // the ink from its tint, and that is what came out black over the sidebar.
+        button.buttonStyle(.plain)
     }
 }
 
@@ -690,6 +732,8 @@ private struct PlaylistSidebarRow: View {
     /// Whether this row is the Library's pin rather than the tree's row, which decides the
     /// selection slot it takes. See `SidebarSelection`.
     var isPin = false
+    /// Whether this is the row the playlist is marked at. See `SidebarView.isMarked`.
+    var isSelected = false
 
     @Environment(AppStore.self) private var store
     @Environment(PlaylistService.self) private var playlistService
@@ -709,12 +753,6 @@ private struct PlaylistSidebarRow: View {
     /// The selection slot this row takes. See `SidebarSelection`.
     private var selectionValue: SidebarSelection {
         isPin ? .pinnedPlaylist(playlist.id) : .playlist(playlist.id)
-    }
-
-    /// The pin lights while the playlist is open and pinned; the tree row lights otherwise.
-    private var isSelected: Bool {
-        navigationCoordinator.selectedPlaylistId == playlist.id
-            && isPin == PlaylistOrderStore.shared.isPinned(playlist.id)
     }
 
     private var label: some View {
@@ -814,6 +852,19 @@ private struct PlaylistSidebarRow: View {
             Text("playlist.unfollow.message \(playlist.name)")
         }
         .listRowBackground(SidebarSelectionBackground(isSelected: isSelected))
+        .dropDestination(for: SongDrag.self) { drags, _ in
+            guard isOwner, let drag = drags.first else { return false }
+            let playlistId = playlist.id
+            let trackId = drag.trackId
+            Task {
+                do {
+                    try await playlistService.addTracksToPlaylist(playlistId: playlistId, trackIds: [trackId])
+                } catch {
+                    playbackViewModel.errorMessage = error.localizedDescription
+                }
+            }
+            return true
+        }
     }
 
     private func renamePlaylist() {
