@@ -16,6 +16,7 @@ struct LoggedInLifecycleModifier: ViewModifier {
     /// Only the debug hooks use these two.
     @Environment(DeviceService.self) private var deviceService
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
+    @Environment(WindowState.self) private var windowState
 
     func body(content: Content) -> some View {
         content
@@ -58,8 +59,19 @@ struct LoggedInLifecycleModifier: ViewModifier {
                                 playbackViewModel.resume()
                             }
 
-                            // SPOTIFLY_DEBUG_NEXT_AFTER=<seconds>: skip twice, a
-                            // few seconds apart, as a full track is too long to wait for.
+                    // SPOTIFLY_DEBUG_DJ_REQUEST="<text>": send a typed DJ request after the
+                    // autoplay DJ has started, so the request path can be exercised headlessly.
+                    if let request = ProcessInfo.processInfo.environment["SPOTIFLY_DEBUG_DJ_REQUEST"],
+                       !request.isEmpty
+                    {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(10))
+                            debugLog("DebugAutoplay", "DJ request: \(request)")
+                            await playbackViewModel.requestDJ(request)
+                        }
+                    }
+                    // SPOTIFLY_DEBUG_NEXT_AFTER=<seconds>: skip twice, a
+                    // few seconds apart, as a full track is too long to wait for.
                             if let nextAfter = ProcessInfo.processInfo.environment["SPOTIFLY_DEBUG_NEXT_AFTER"],
                                let seconds = Double(nextAfter)
                             {
@@ -72,6 +84,15 @@ struct LoggedInLifecycleModifier: ViewModifier {
                         }
                     }
 
+                    // SPOTIFLY_DEBUG_OPEN_INSPECTOR=1 opens the right-hand sidebar after
+                    // launch, so its DJ theme can be checked headlessly.
+                    if ProcessInfo.processInfo.environment["SPOTIFLY_DEBUG_OPEN_INSPECTOR"] != nil {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(7))
+                            debugLog("DebugAutoplay", "Opening inspector")
+                            windowState.isInspectorPresented = true
+                        }
+                    }
                     // SPOTIFLY_DEBUG_TRANSFER_TO=<device name> with
                     // SPOTIFLY_DEBUG_TRANSFER_TO_AFTER=<seconds>: hand playback to that
                     // device the way picking it in Speakers does.

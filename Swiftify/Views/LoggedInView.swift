@@ -16,7 +16,6 @@ struct LoggedInView: View {
     @Environment(WindowState.self) private var windowState
 
     @Environment(PlaybackViewModel.self) private var playbackViewModel
-    @Environment(\.openSettings) private var openSettings
     /// The accent the field's panel is drawn in, which a window of its own does not inherit.
     @Environment(\.appAccent) private var accent
 
@@ -58,60 +57,54 @@ struct LoggedInView: View {
     private static let sidebarMaxWidth: CGFloat = 400
 
     var body: some View {
-        Group {
-            if windowState.isMiniPlayerMode {
-                NowPlayingBarView()
-            } else {
-                NavigationSplitView {
-                    sidebarView()
-                        .navigationSplitViewColumnWidth(
-                            min: Self.sidebarMinWidth,
-                            ideal: CGFloat(persistedSidebarWidth),
-                            max: Self.sidebarMaxWidth,
-                        )
-                        // The colour the open page takes from its cover, behind the list.
-                        .background { SidebarBackdrop(tint: pageTint) }
-                } detail: {
-                    HStack(spacing: 0) {
-                        contentRegion
-                        if windowState.isInspectorPresented {
-                            // A fixed frame, moved in from the trailing edge: laying the drawer
-                            // out at animating widths left its text soft at rest.
-                            NowPlayingInspector()
-                                .frame(width: NowPlayingInspector.width)
-                                .frame(maxHeight: .infinity)
-                                .clipped()
-                                .transition(.move(edge: .trailing))
-                        }
-                    }
-                    .clipped()
-                    .animation(.smooth(duration: 0.3), value: windowState.isInspectorPresented)
-                    // A hidden toolbar background still leaves the toolbar's safe-area inset,
-                    // and the window's white background shows through it. Let the page run under
-                    // the toolbar instead, so its own background is what the glass items float
-                    // over.
-                    .ignoresSafeArea(.container, edges: .top)
+        NavigationSplitView {
+            sidebarView()
+                .navigationSplitViewColumnWidth(
+                    min: Self.sidebarMinWidth,
+                    ideal: CGFloat(persistedSidebarWidth),
+                    max: Self.sidebarMaxWidth,
+                )
+                // The colour the open page takes from its cover, behind the list.
+                .background { SidebarBackdrop(tint: pageTint) }
+        } detail: {
+            HStack(spacing: 0) {
+                contentRegion
+                if windowState.isInspectorPresented {
+                    // A fixed frame, moved in from the trailing edge: laying the drawer
+                    // out at animating widths left its text soft at rest.
+                    NowPlayingInspector()
+                        .frame(width: NowPlayingInspector.width)
+                        .frame(maxHeight: .infinity)
+                        .clipped()
+                        .transition(.move(edge: .trailing))
                 }
-                .navigationSplitViewStyle(.automatic)
-                .onPreferenceChange(PageTintKey.self) { pageTint = $0 }
-                .toolbar {
-                    // The field goes in after the arrows, in the same leading cluster: a second
-                    // `.toolbar` builder put it in the cluster ahead of them, against the sidebar.
-                    LoggedInContentToolbar()
-                    searchToolbar
-                }
-                .toolbar {
-                    // An artist's own actions. A playlist's sit beside the history buttons; its
-                    // filter is the window's search field, below.
-                    if navigationCoordinator.selectedNavigationItem == .artists {
-                        LoggedInDetailToolbar()
-                    }
-                }
-                // Attached to the split view, not placed beside it: a sibling in this group
-                // took the window's space and squeezed the split view into its top half.
-                .background { searchObservers }
+            }
+            .clipped()
+            .animation(.smooth(duration: 0.3), value: windowState.isInspectorPresented)
+            // A hidden toolbar background still leaves the toolbar's safe-area inset,
+            // and the window's white background shows through it. Let the page run under
+            // the toolbar instead, so its own background is what the glass items float
+            // over.
+            .ignoresSafeArea(.container, edges: .top)
+        }
+        .navigationSplitViewStyle(.automatic)
+        .onPreferenceChange(PageTintKey.self) { pageTint = $0 }
+        .toolbar {
+            // The field goes in after the arrows, in the same leading cluster: a second
+            // `.toolbar` builder put it in the cluster ahead of them, against the sidebar.
+            LoggedInContentToolbar()
+            searchToolbar
+        }
+        .toolbar {
+            // An artist's own actions. A playlist's sit beside the history buttons; its
+            // filter is the window's search field, below.
+            if navigationCoordinator.selectedNavigationItem == .artists {
+                LoggedInDetailToolbar()
             }
         }
+        // Attached to the split view, not placed beside it: a sibling in this group
+        // took the window's space and squeezed the split view into its top half.
+        .background { searchObservers }
         // The panel is a window of its own, updated from here (see `SearchPanelController`).
         .background {
             SearchPanelWindow(
@@ -345,20 +338,6 @@ struct LoggedInView: View {
         }
         .overlay(alignment: .bottom) {
             NowPlayingBarView()
-        }
-        // Raised only when a play request had nowhere to go: Soloist, which plays for this Mac,
-        // is not set up, and no other device is active. With a device active, playback goes
-        // there and nothing is asked.
-        .alert(
-            "soloist.set_up_title",
-            isPresented: Bindable(playbackViewModel).needsSoloist,
-        ) {
-            Button("soloist.open_settings") {
-                openSettings()
-            }
-            Button("common.cancel", role: .cancel) {}
-        } message: {
-            Text("soloist.set_up_message")
         }
     }
 

@@ -1,0 +1,9 @@
+"widget.title" = "Now Playing";
+"widget.description" = "What Swiftify plays, with play, previous and next.";
+"widget.open" = "Open Swiftify";
+"widget.nothing_playing" = "Nothing playing";
+"widget.play" = "Play";
+"widget.pause" = "Pause";
+"widget.play_pause" = "Play or Pause";
+"widget.next" = "Next";
+"widget.previous" = "Previous";

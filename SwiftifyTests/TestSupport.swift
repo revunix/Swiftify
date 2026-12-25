@@ -157,6 +157,8 @@ func spotifyCredentials(
     clientToken: String = "ct",
     invalidateClientToken: @escaping @Sendable (String) async -> Void = SpotifyCredentials.invalidateShared,
     pause: @escaping SpotifyCredentials.Pause = { _ in },
+    desktopClientToken: (@Sendable () async throws -> String)? = nil,
+    invalidateDesktopClientToken: (@Sendable () async -> Void)? = nil,
     transport: @escaping SpotifyCredentials.Transport = { _ in throw URLError(.notConnectedToInternet) },
 ) -> SpotifyCredentials {
     SpotifyCredentials(
@@ -165,6 +167,8 @@ func spotifyCredentials(
         invalidateClientToken: invalidateClientToken,
         transport: transport,
         pause: pause,
+        desktopClientToken: desktopClientToken,
+        invalidateDesktopClientToken: invalidateDesktopClientToken,
     )
 }
 

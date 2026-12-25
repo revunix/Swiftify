@@ -28,7 +28,8 @@ enum CoverPalette {
             return cached
         }
 
-        guard let data = try? await URLSession.shared.data(from: url).0,
+        let session = await ProxySession.currentSession()
+        guard let data = try? await session.data(from: url).0,
               let colour = dominantColour(in: data)
         else {
             return nil

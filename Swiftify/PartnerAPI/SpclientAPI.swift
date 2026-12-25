@@ -179,6 +179,83 @@ nonisolated struct SpclientLyrics: Decodable, Sendable {
     let lyrics: Payload?
 }
 
+/// A track's tempo and key, as `extended-metadata`'s audio attributes extension (222) carries them.
+///
+/// BPM is Spotify's analysis of the recording and is always finite and positive when a value
+/// exists. The key is a place on the Camelot wheel, like `"8A"`, and is empty when Spotify has
+/// not named one; the colour is Spotify's own `#RRGGBB` for that wheel position, when present.
+nonisolated struct TrackAudioAttributes: Equatable, Sendable {
+    let bpm: Double
+    let key: String
+    let keyColor: UInt32?
+
+    /// The compact label the player bar shows: `BPM 128 · 8A`, or `128 BPM` when there is no key.
+    /// A Camelot key is at most three characters; a longer string is cut so the badge stays small.
+    var displayText: String {
+        let rounded = Int(bpm.rounded())
+        return key.isEmpty ? "\(rounded) BPM" : "BPM \(rounded) · \(key.prefix(4))"
+    }
+
+    /// The value of a track's audio attributes extension, or nil when it carries no usable tempo.
+    ///
+    /// The shape matches rustify's `parse_tempo`: BPM is fixed64 field 1; field 2 is a key
+    /// message whose field 3 is the Camelot wheel, with the key in field 1 and its colour in
+    /// field 2. An empty or malformed extension reads as no attributes.
+    init?(extensionValue value: Data) {
+        let fields = ProtobufReader.fields(in: value)
+        guard let bpmField = fields.first(where: { $0.number == 1 && $0.wireType == 1 }) else {
+            return nil
+        }
+
+        let bpm = Double(bitPattern: bpmField.value)
+        guard bpm.isFinite, bpm > 0 else { return nil }
+
+        let camelot = ProtobufReader.firstBytes(field: 2, in: value)
+            .flatMap { ProtobufReader.firstBytes(field: 3, in: $0) } ?? Data()
+        let key = ProtobufReader.firstString(field: 1, in: camelot) ?? ""
+        let color = ProtobufReader.firstString(field: 2, in: camelot).flatMap(Self.hexColor)
+
+        self.bpm = bpm
+        self.key = key
+        self.keyColor = color
+    }
+
+    /// Parses a batched `extended-metadata` response and returns the attributes for `uri`.
+    static func parse(_ raw: Data, matching uri: String) -> TrackAudioAttributes? {
+        for entry in entries(in: raw) where entry.uri == uri {
+            if let attributes = TrackAudioAttributes(extensionValue: entry.value) {
+                return attributes
+            }
+        }
+        return nil
+    }
+
+    /// Every `(uri, extension value)` pair in a batched response: `raw[2][3][2]` names the URI
+    /// and `raw[2][3][3][2]` is the extension's own payload.
+    private static func entries(in raw: Data) -> [(uri: String, value: Data)] {
+        var found: [(uri: String, value: Data)] = []
+        for array in ProtobufReader.fields(in: raw) where array.number == 2 && array.wireType == 2 {
+            for dataField in ProtobufReader.fields(in: array.bytes) where dataField.number == 3 && dataField.wireType == 2 {
+                let data = dataField.bytes
+                guard let uriBytes = ProtobufReader.firstBytes(field: 2, in: data),
+                      let any = ProtobufReader.firstBytes(field: 3, in: data),
+                      let value = ProtobufReader.firstBytes(field: 2, in: any)
+                else { continue }
+                found.append((String(decoding: uriBytes, as: UTF8.self), value))
+            }
+        }
+        return found
+    }
+
+    /// `#RRGGBB` to 0xRRGGBB; anything else is no colour.
+    private static func hexColor(_ text: String) -> UInt32? {
+        guard text.hasPrefix("#") else { return nil }
+        let digits = text.dropFirst()
+        guard digits.count == 6, digits.allSatisfy(\.isHexDigit) else { return nil }
+        return UInt32(digits, radix: 16)
+    }
+}
+
 /// Reads metadata and contexts from `spclient.wg.spotify.com`, and writes playlists and Connect
 /// commands there; a playlist's cover image goes up to `image-upload.spotify.com`.
 ///
@@ -215,6 +292,51 @@ nonisolated struct SpclientAPI: Sendable {
         let url = Self.baseURL.appending(path: "color-lyrics/v2/track/\(trackId)")
         debugLog("SpclientAPI", "[GET] \(url.absoluteString)")
         return try await decode(SpclientLyrics.self, from: get(url))
+    }
+
+    /// The track's tempo and key, from spclient's `extended-metadata` audio attributes extension
+    /// (kind 222). The request is the desktop client's protobuf shape, signed like every other
+    /// spclient call, and `nil` for a track Spotify has not analyzed or will not answer for
+    /// (401, 403 or 404). Other failures throw, so a caller does not remember a fault as "none".
+    func audioAttributes(trackId: String) async throws -> TrackAudioAttributes? {
+        let id: String
+        if trackId.hasPrefix("spotify:") {
+            guard let parsed = SpotifyURI.trackId(from: trackId), !parsed.isEmpty else {
+                throw SpclientError.invalidId(trackId)
+            }
+            id = parsed
+        } else {
+            id = trackId
+        }
+        guard !id.isEmpty, !id.contains(":") else {
+            throw SpclientError.invalidId(trackId)
+        }
+
+        let uri = "spotify:track:\(id)"
+        let body = ProtobufWriter.message { outer in
+            outer.message(field: 2) { entry in
+                entry.string(field: 1, uri)
+                entry.message(field: 2) { query in
+                    query.varint(field: 1, 222)
+                }
+            }
+        }
+
+        let url = Self.baseURL.appending(path: "extended-metadata/v0/extended-metadata")
+        debugLog("SpclientAPI", "[POST] \(url.absoluteString) audio attributes for \(uri)")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/protobuf", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/protobuf", forHTTPHeaderField: "Accept")
+
+        do {
+            let response = try await send(request, reading: true)
+            return TrackAudioAttributes.parse(response, matching: uri)
+        } catch SpclientError.requestFailed(let status, _) where status == 401 || status == 403 || status == 404 {
+            debugLog("SpclientAPI", "Audio attributes unavailable for \(uri) (HTTP \(status))")
+            return nil
+        }
     }
 
     /// How many metadata requests are allowed to be in the air at once.

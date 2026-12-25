@@ -244,6 +244,7 @@ extension Track {
             artistName: track.artistNames.first ?? "Unknown",
             albumName: track.albumOfTrack?.name,
             images: ImageSet(pathfinderSources: track.albumOfTrack?.coverArt?.sources),
+            playcount: track.playcount?.value,
             playability: Playability(pathfinder: track.playability),
         )
     }

@@ -27,6 +27,7 @@ private let playlistJSON = Data("""
        "uri":"spotify:track:3CCyVdprlcXui4ZwMw1hNS","name":"I Took A Pill In Ibiza",
        "trackNumber":1,"discNumber":1,
        "trackDuration":{"totalMilliseconds":280800},
+       "playcount":"27489481",
        "albumOfTrack":{"uri":"spotify:album:abc123","name":"Ibiza",
                        "coverArt":{"sources":[{"url":"https://i.scdn.co/image/alb","width":640,"height":640}]}},
        "artists":{"items":[{"uri":"spotify:artist:xyz789","profile":{"name":"Mike Posner"}}]}}}},
@@ -119,6 +120,7 @@ struct PathfinderPlaylistEntityTests {
         #expect(track.artistName == "Mike Posner")
         #expect(track.artistId == "xyz789")
         #expect(track.durationMs == 280_800)
+        #expect(track.playcount == 27_489_481)
     }
 
     /// A reorder is sent as "put this item before whatever now follows it", read out of the

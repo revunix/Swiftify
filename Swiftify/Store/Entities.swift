@@ -80,12 +80,20 @@ struct Track: Identifiable, Hashable, Codable {
     let albumName: String?
     let images: ImageSet
 
+    /// How often Spotify reports the track was played, when the playlist payload carries it.
+    var playcount: UInt64? = nil
+
     /// Whether Spotify will play this track for the account. `.playable` unless the answer it
     /// came from said otherwise: pathfinder's `playability`, or spclient's restrictions.
     var playability = Playability.playable
 
     var durationFormatted: String {
         formatTrackTime(milliseconds: durationMs)
+    }
+
+    var playcountFormatted: String? {
+        guard let playcount else { return nil }
+        return NumberFormatter.localizedString(from: NSNumber(value: playcount), number: .decimal)
     }
 
     var isPlayable: Bool {

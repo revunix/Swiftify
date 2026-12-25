@@ -163,7 +163,8 @@ final class LyricsService {
         request.setValue("Swiftify (https://github.com/revunix/Swiftify)", forHTTPHeaderField: "User-Agent")
         debugLog("LyricsService", "[GET] \(url.absoluteString)")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let session = await ProxySession.currentSession()
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }

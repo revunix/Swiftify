@@ -115,6 +115,15 @@ actor KeymasterSession {
         refreshInFlight = nil
     }
 
+    /// Refreshes now, even if the token has time left: a spclient endpoint can refuse a token
+    /// before its expiry (PlayPlay answers 401), and the caller's single retry needs a new one.
+    func forceRefresh() async throws {
+        guard let current = tokens else {
+            throw KeymasterSessionError.noGrant
+        }
+        _ = try await refreshed(from: current)
+    }
+
     /// A token that is valid now, refreshing first if it is close enough to expiry.
     ///
     /// Throws rather than returning nil when there is no grant: every caller needs a token to

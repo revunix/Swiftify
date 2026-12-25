@@ -43,6 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return event
         }
 
+        // The widget asks this listener what plays, and sends its buttons through it. Not while
+        // hosting the tests, which run beside the developer's own copy and would fight over the
+        // port.
+        if !SwiftifyApp.hostsUnitTests {
+            WidgetBridgeServer.shared.start()
+            IntegrationCoordinator.shared.start()
+        }
+
         #if DEBUG
             // Lets a UI check land on a named Settings pane without clicking through the
             // sidebar, which UI tests cannot do without accessibility access.
@@ -68,14 +76,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Holds the quit until the session has shut down, whose disconnect takes its device off
-    /// Spotify Connect, and Soloist, which plays for this Mac, has left it too: its process
-    /// ends with the app's. Two seconds at most, since a PutState on a dead network waits
-    /// fifteen.
+    /// Spotify Connect. Two seconds at most, since a PutState on a dead network waits fifteen.
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        IntegrationCoordinator.shared.stop()
         Task {
-            async let soloist: Void = SoloistEngine.shared.stop()
             await LibrespotClient.shared.shutdown()
-            await soloist
             allowTermination()
         }
         Task {
@@ -83,6 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             allowTermination()
         }
         return .terminateLater
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        IntegrationCoordinator.shared.stop()
     }
 
     private func allowTermination() {
@@ -105,12 +114,26 @@ struct SwiftifyApp: App {
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode: AppearanceMode = .system
     @AppStorage(AccentChoice.storageKey) private var accent: AccentChoice = .system
     @AppStorage(AppFontDesign.storageKey) private var typeface: AppFontDesign = .system
+    @AppStorage(ThemeChoice.storageKey) private var themeChoice: ThemeChoice = .defaultChoice
+    @AppStorage(ThemeCSSParser.storageKey) private var customCSS = ""
     /// What System resolves to, so `.preferredColorScheme` never gets `nil` (see `SystemScheme`).
     @State private var systemScheme = SystemScheme()
 
     /// The scheme both scenes are given: the chosen one, or the system's own under System.
     private var colorScheme: ColorScheme {
         appearanceMode.colorScheme ?? systemScheme.colorScheme
+    }
+
+    /// The chosen palette with its custom accent and CSS override applied. Resolved here so
+    /// every scene receives the same concrete theme through the environment.
+    private var theme: AppTheme {
+        .resolve(choice: themeChoice, accentChoice: accent, css: customCSS, colorScheme: colorScheme)
+    }
+
+    /// A theme may ask for a scheme of its own (High Contrast asks for dark); otherwise the
+    /// appearance choice is untouched.
+    private var themedColorScheme: ColorScheme {
+        theme.preferredScheme.colorScheme ?? colorScheme
     }
 
     init() {
@@ -143,39 +166,42 @@ struct SwiftifyApp: App {
             if let auth {
                 mainWindow(auth: auth)
                     // Music's window cannot be pulled narrower than its three columns; the same
-                    // here, except for the mini player, which is a window of its own.
-                    .frame(
-                        minWidth: windowState.isMiniPlayerMode ? 0 : 980,
-                        minHeight: windowState.isMiniPlayerMode ? 0 : 560,
-                    )
+                    // here.
+                    .frame(minWidth: 980, minHeight: 560)
             }
         }
-        .windowResizability(windowState.isMiniPlayerMode ? .contentSize : .automatic)
+        .windowResizability(.automatic)
         // Traffic lights over the content, no titlebar band: the window's own chrome is the
         // sidebar and the floating toolbar, as Music's.
         .windowStyle(.hiddenTitleBar)
         .commands {
-            // "Show/Hide Sidebar", ⌃⌘S, in the View menu.
             SidebarCommands()
             SwiftifyCommands(sessions: auth?.sessions, windowState: windowState)
         }
 
         Settings {
             PreferencesView(sessions: auth?.sessions, auth: auth)
-                .preferredColorScheme(colorScheme)
-                .tint(accent.color)
-                .environment(\.appAccent, accent.color)
+                .preferredColorScheme(themedColorScheme)
+                .tint(theme.accent.color)
+                .environment(\.appAccent, theme.accent.color)
+                .environment(\.appTheme, theme)
         }
         .defaultSize(width: 760, height: 640)
 
-
+        MenuBarExtra("Swiftify", systemImage: "music.note") {
+            MenuBarPlayerView()
+                .environment(PlayerModel.shared)
+                .environment(PlaybackViewModel.shared)
+                .preferredColorScheme(themedColorScheme)
+                .tint(theme.accent.color)
+                .environment(\.appAccent, theme.accent.color)
+                .environment(\.appTheme, theme)
+        }
+        .menuBarExtraStyle(.window)
     }
 
     private func mainWindow(auth: AuthViewModel) -> some View {
         ContentView()
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { notification in
-                windowState.exitMiniPlayerMode(window: notification.object as? NSWindow)
-            }
             .environment(windowState)
             // Speakers and the play alert offer the grant again, and it is this view model that
             // runs it.
@@ -184,10 +210,11 @@ struct SwiftifyApp: App {
             // Here rather than in `LoggedInView`, which reads it itself and so cannot be the one
             // to inject it. It lives as long as the process, like the player model.
             .environment(PlaybackViewModel.shared)
-            .preferredColorScheme(colorScheme)
-            // One tint and one typeface for the whole app, set where every window inherits them.
-            .tint(accent.color)
-            .environment(\.appAccent, accent.color)
+            .preferredColorScheme(themedColorScheme)
+            // One theme, tint and typeface for the whole app, set where every window inherits them.
+            .tint(theme.accent.color)
+            .environment(\.appAccent, theme.accent.color)
+            .environment(\.appTheme, theme)
             .fontDesign(typeface.design)
             .onChange(of: appearanceMode, initial: true) { _, mode in
                 mode.apply()
@@ -199,6 +226,7 @@ struct SwiftifyApp: App {
             .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
     }
 }
+
 
 // MARK: - Menu Commands
 
@@ -225,24 +253,17 @@ struct SwiftifyCommands: Commands {
             }
         }
 
-        // The View menu, as in Music. Only a signed-in window has a player to shrink to.
+        // The View menu, as in Music.
         CommandGroup(after: .sidebar) {
-            Toggle("mini_player.menu", isOn: Binding(
-                get: { windowState.isMiniPlayerMode },
-                set: { _ in windowState.toggleMiniPlayerMode() },
-            ))
-            .keyboardShortcut(AppShortcut.miniPlayer)
-            .disabled(navigationCoordinator == nil && !windowState.isMiniPlayerMode)
-
             Toggle("inspector.title", isOn: Bindable(windowState).isInspectorPresented)
                 .keyboardShortcut(AppShortcut.inspector)
-                .disabled(navigationCoordinator == nil || windowState.isMiniPlayerMode)
+                .disabled(navigationCoordinator == nil)
 
             Button("inspector.lyrics") {
                 windowState.showLyrics()
             }
             .keyboardShortcut(AppShortcut.lyrics)
-            .disabled(navigationCoordinator == nil || windowState.isMiniPlayerMode)
+            .disabled(navigationCoordinator == nil)
         }
 
         // Playback menu

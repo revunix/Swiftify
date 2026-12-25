@@ -3,9 +3,10 @@
 ## Setup
 
 Clone this repository and open `Swiftify.xcodeproj`. That is all: there is nothing to
-check out beside it and nothing to build first. The app is Swift throughout. Spotify's
-Soloist plays: the app downloads it and runs it as a child process (`Swiftify/Soloist/`).
-`Swiftify/SwiftLibrespot/` is the Spotify Connect controller. It plays nothing.
+check out beside it and nothing to build first. The app is Swift throughout. Native
+playback, lossless decryption and Spotify DJ live in `Swiftify/SwiftLibrespot/Audio/`,
+`Swiftify/PlayPlay/` and `Swiftify/DJ/`; `Swiftify/SwiftLibrespot/` also holds the Spotify
+Connect controller.
 
 [DEVELOPMENT.md](DEVELOPMENT.md) covers building, testing, debugging and the app's architecture.
 

@@ -21,15 +21,16 @@ public nonisolated enum SessionState: Sendable, Equatable {
 /// Owns the two long-lived pieces of a session — the dealer WebSocket and the Spirc
 /// controller — and forwards their events. Reconnection rebuilds both from the same
 /// credentials.
-///
-/// The dealer and Spirc need only the token, which also signs every other request, so the
-/// session works for any account. Spotify's Soloist plays for this Mac (`SoloistEngine`).
 public actor LibrespotSession {
     // MARK: - Properties
 
     public private(set) var state: SessionState = .disconnected
 
     public let deviceInfo: DeviceInfo
+
+    /// Whether this Mac may play for the account. The native player streams over spclient, so
+    /// the token is all a session needs.
+    public private(set) var streams = true
 
     /// What the session's requests are signed with, from the current or most recent login.
     /// Kept across disconnections so a reconnect does not need it handed in again, and
@@ -47,6 +48,8 @@ public actor LibrespotSession {
         case state(SessionState)
         /// A cluster Spirc adopted, pushed by the dealer or returned by PutState.
         case cluster(SpircController.ClusterState)
+        /// A player command sent to this device over connect-state.
+        case command(SpircRemoteCommand)
     }
 
     /// The session's states and what Spirc hears, for one consumer, in the
@@ -69,9 +72,9 @@ public actor LibrespotSession {
 
     // MARK: - Connection Management
 
-    /// Connects the dealer and registers this device, signing the requests with
-    /// `credentials`.
-    func connect(signing credentials: SpotifyCredentials) async throws {
+    /// Connects the dealer and registers this Mac on Spotify Connect at `volume`, the logical
+    /// one (0…65535).
+    func connect(signing credentials: SpotifyCredentials, volume: UInt32) async throws {
         self.credentials = credentials
 
         updateState(.connecting)
@@ -94,9 +97,8 @@ public actor LibrespotSession {
             )
             try await dealerConnection!.connect()
 
-            // The dealer is the session: losing it means no cluster updates. A dead socket
-            // must surface as a failed session, which is what arms the client's
-            // auto-recovery; without this the session would go on looking healthy.
+            // The dealer is the other half of the session, and losing it is
+            // just as fatal: no cluster updates, no remote commands.
             await dealerConnection!.setCloseHandler { [weak self] in
                 guard let self else { return }
                 Task { await self.handleTransportLost() }
@@ -105,6 +107,7 @@ public actor LibrespotSession {
             spircController = SpircController(
                 deviceInfo: deviceInfo,
                 dealerConnection: dealerConnection!,
+                volume: volume,
             )
             try await spircController!.initialize()
             setupSpircSubscriptions()
@@ -119,8 +122,11 @@ public actor LibrespotSession {
     /// Disconnects everything but remembers the credentials, so the client's
     /// recovery can `connect` again without them being handed in a second
     /// time — used around system sleep.
-    public func disconnect() async {
-        await spircController?.shutdown()
+    ///
+    /// - Parameter stopped: what played here, for Spirc to report paused
+    ///   before the disconnect; see `SpircController.shutdown(stopped:)`.
+    public func disconnect(stopped: SpircController.SpircPlayerState? = nil) async {
+        await spircController?.shutdown(stopped: stopped)
         await dealerConnection?.disconnect()
 
         spircController = nil
@@ -136,8 +142,8 @@ public actor LibrespotSession {
         credentials = nil
     }
 
-    /// The dealer socket died on its own. Only a *connected* session reacts: a disconnect
-    /// already in flight owns the transition.
+    /// The dealer socket died on its own. Only a *connected* session reacts: a
+    /// disconnect already in flight owns the transition.
     func handleTransportLost() {
         guard state == .connected else { return }
         debugLog("LibrespotSession", "Transport lost")
@@ -154,9 +160,18 @@ public actor LibrespotSession {
 
     // MARK: - Session Info
 
+    public var isConnected: Bool {
+        state == .connected
+    }
+
     /// The credentials to reconnect with, while the account is signed in; see `credentials`.
     var currentCredentials: SpotifyCredentials? {
         credentials
+    }
+
+    /// SPClient host for track metadata and CDN resolution.
+    public var spclientHost: String? {
+        resolvedEndpoints?.spclients.first
     }
 
     // MARK: - SPIRC Events (forwarded from SpircController)
@@ -174,5 +189,31 @@ public actor LibrespotSession {
             .compactMap(\.self)
             .sink { [eventSink] in eventSink.yield(.cluster($0)) }
             .store(in: &spircSubscriptions)
+
+        spirc.commands
+            .sink { [eventSink] in eventSink.yield(.command($0)) }
+            .store(in: &spircSubscriptions)
+    }
+
+    // MARK: - Direct Access
+
+    /// Forwards locally-produced playback state to Spirc so other devices see it.
+    func reportLocalPlayerState(_ state: SpircController.SpircPlayerState?, active: Bool) async {
+        await spircController?.updateLocalPlayerState(state, active: active)
+    }
+
+    /// Forwards the logical volume to Spirc, which reports it on this device.
+    func reportLocalVolume(_ volume: UInt32) async {
+        await spircController?.updateVolume(volume)
+    }
+
+    /// Tells Spirc whether this device still holds playback.
+    func reportLocalActive(_ active: Bool) async {
+        await spircController?.setActive(active)
+    }
+
+    /// Tells Spirc that playback stopped here, and where; see `SpircController.release(stopped:)`.
+    func releaseLocalPlayback(stopped: SpircController.SpircPlayerState?) async {
+        await spircController?.release(stopped: stopped)
     }
 }

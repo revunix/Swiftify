@@ -9,21 +9,22 @@ import Foundation
 @testable import Swiftify
 import Testing
 
-struct HiddenDeviceTests {
-    /// As the web player registers when it cannot play: Soloist plays for this Mac. Measured on
-    /// 2026-09-29: a device registered this way got the cluster back, and the cluster did not
-    /// list it.
-    @Test func `this Mac's session registers hidden, and not as a player`() async {
+struct NativeDeviceTests {
+    /// This Mac now plays natively, so its Connect registration is a visible player rather than
+    /// the hidden non-playing device Soloist needed.
+    @Test func `this Mac's session registers as a visible player`() async {
         let deviceId = "spotifly_test"
         let controller = SpircController(
             deviceInfo: DeviceInfo(deviceId: deviceId, deviceName: "Swiftify"),
             dealerConnection: DealerConnection(endpoint: "127.0.0.1:1", credentials: spotifyCredentials(), spclientHost: "", deviceId: deviceId),
+            volume: 32767,
         )
         let device = await controller.buildDevice().deviceInfo
 
-        #expect(!device.canPlay)
-        #expect(!device.capabilities.canBePlayer)
-        #expect(device.capabilities.hidden)
+        #expect(device.canPlay)
+        #expect(device.capabilities.canBePlayer)
+        #expect(!device.capabilities.hidden)
+        #expect(device.volume == 32767)
     }
 }
 
@@ -31,18 +32,15 @@ struct HiddenDeviceTests {
 struct PlaybackDeviceTests {
     private let model = PlaybackViewModel.shared
 
-    /// Until Soloist is ready, the device that plays takes a play, so a phone still plays while
-    /// Soloist starts, or before it is set up.
-    @Test func `with Soloist not ready, a play goes to the active device`() {
-        #expect(model.playbackDevice(activeDeviceId: "phone", soloistIsSetUp: true, soloistReadyId: nil) == "phone")
-        #expect(model.playbackDevice(activeDeviceId: "phone", soloistIsSetUp: false, soloistReadyId: nil) == "phone")
+    /// With no native device available, the device that plays takes a play, so a phone still
+    /// plays while the session is starting.
+    @Test func `without a native device, a play goes to the active device`() {
+        #expect(model.playbackDevice(activeDeviceId: "phone", nativeDeviceId: nil) == "phone")
+        #expect(model.playbackDevice(activeDeviceId: nil, nativeDeviceId: nil) == nil)
     }
 
-    @Test func `with nothing active and Soloist not set up, the play asks for Soloist`() {
-        model.needsSoloist = false
-        defer { model.needsSoloist = false }
-
-        #expect(model.playbackDevice(activeDeviceId: nil, soloistIsSetUp: false, soloistReadyId: nil) == nil)
-        #expect(model.needsSoloist)
+    @Test func `a connected native player takes every play, even while a phone is active`() {
+        #expect(model.playbackDevice(activeDeviceId: "phone", nativeDeviceId: "mac") == "mac")
+        #expect(model.playbackDevice(activeDeviceId: nil, nativeDeviceId: "mac") == "mac")
     }
 }

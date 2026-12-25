@@ -67,23 +67,30 @@ struct NowPlayingInspector: View {
     }
 
     var body: some View {
-        drawer
-            .drawerBackdrop(displayedImages)
-            .overlay {
-                if let selectionTint {
-                    selectionTint
-                        .opacity(colorScheme == .dark ? 0.08 : 0.05)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                }
+        Group {
+            if player.isDJActive {
+                DJInspectorView()
+                    .drawerBackdrop(nil)
+            } else {
+                drawer
+                    .drawerBackdrop(displayedImages)
+                    .overlay {
+                        if let selectionTint {
+                            selectionTint
+                                .opacity(colorScheme == .dark ? 0.08 : 0.05)
+                                .ignoresSafeArea()
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .task(id: displayedImages) {
+                        if let images = displayedImages {
+                            selectionTint = await CoverPalette.tint(for: images)
+                        } else {
+                            selectionTint = nil
+                        }
+                    }
             }
-            .task(id: displayedImages) {
-                if let images = displayedImages {
-                    selectionTint = await CoverPalette.tint(for: images)
-                } else {
-                    selectionTint = nil
-                }
-            }
+        }
     }
 
     /// Music's two panes under the cover: what comes next, and the words of what plays now.

@@ -8,6 +8,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The settings window, after Aside's: a search field and grouped destinations in the sidebar,
 /// a back-and-forward control above the pane's title, and one card per group of settings.
@@ -16,6 +17,7 @@ struct PreferencesView: View {
     var auth: AuthViewModel?
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var theme
 
     @State private var history: [PreferencesSection] = [Self.initialSection]
     @State private var historyIndex = 0
@@ -101,6 +103,11 @@ struct PreferencesView: View {
             }
         }
         .frame(width: SettingsStyle.sidebarWidth)
+        .background {
+            if let tint = theme.sidebarTint {
+                tint.color
+            }
+        }
     }
 
     private var searchField: some View {
@@ -264,6 +271,10 @@ struct PreferencesView: View {
             }
         case .appearance:
             AppearanceSettingsView()
+        case .audio:
+            AudioEffectsSettingsView()
+        case .integrations:
+            IntegrationSettingsView()
         case .playback:
             PlaybackSettingsView()
         case .updates:
@@ -350,14 +361,14 @@ private enum PreferencesGroup: String, CaseIterable, Identifiable {
 
     var sections: [PreferencesSection] {
         switch self {
-        case .app: [.general, .appearance, .playback, .updates]
+        case .app: [.general, .appearance, .audio, .integrations, .playback, .updates]
         case .system: [.account, .shortcuts, .about]
         }
     }
 }
 
 private enum PreferencesSection: String, CaseIterable, Identifiable {
-    case general, appearance, playback, updates, account, shortcuts, about
+    case general, appearance, audio, integrations, playback, updates, account, shortcuts, about
 
     var id: String {
         rawValue
@@ -368,6 +379,8 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .account: "preferences.account"
         case .general: "preferences.general"
         case .appearance: "preferences.appearance"
+        case .audio: "preferences.audio"
+        case .integrations: "preferences.integrations"
         case .playback: "preferences.playback"
         case .updates: "preferences.updates"
         case .shortcuts: "preferences.shortcuts"
@@ -380,6 +393,8 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .account: "person.crop.circle.fill"
         case .general: "gearshape.fill"
         case .appearance: "paintpalette.fill"
+        case .audio: "waveform"
+        case .integrations: "square.stack.3d.up.fill"
         case .playback: "speaker.wave.3.fill"
         case .updates: "arrow.triangle.2.circlepath.circle.fill"
         case .shortcuts: "command"
@@ -392,6 +407,8 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .account: .green
         case .general: .gray
         case .appearance: .indigo
+        case .audio: .pink
+        case .integrations: .teal
         case .playback: .purple
         case .updates: .teal
         case .shortcuts: .blue
@@ -402,7 +419,7 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
     var group: PreferencesGroup {
         switch self {
         case .account, .shortcuts, .about: .system
-        case .general, .appearance, .playback, .updates: .app
+        case .general, .appearance, .audio, .integrations, .playback, .updates: .app
         }
     }
 
@@ -413,7 +430,9 @@ private enum PreferencesSection: String, CaseIterable, Identifiable {
         case .account: "konto profil account profile abmelden sign out spotify konto"
         case .general: "allgemein sidebar seitenleiste covers titelbilder größe size cache"
         case .appearance: "darstellung erscheinungsbild hell dunkel automatisch light dark system theme design farben"
-        case .playback: "wiedergabe canvas soloist player qualität quality lossless equalizer"
+        case .audio: "audio equalizer eq klang effekte effects reverb echo spektrum spectrum bass treble höhen tiefen"
+        case .integrations: "integrationen integrations discord rich presence proxy launch login anmeldung hotkeys tastenkürzel menu bar"
+        case .playback: "wiedergabe canvas player qualität quality lossless equalizer"
         case .updates: "updates update aktualisieren aktualisierung version build sparkle github releases"
         case .shortcuts: "tastenkürzel shortcuts tasten keyboard menü"
         case .about: "über about version lizenz licence entwickler credits"
@@ -637,6 +656,38 @@ private struct AppearanceSettingsView: View {
     @AppStorage(AppFontDesign.storageKey) private var typeface: AppFontDesign = .system
     @AppStorage("trueBlackBackground") private var trueBlack = false
     @AppStorage(WindowGlassStyle.transparencyKey) private var glassTransparency = WindowGlassStyle.defaultTransparency
+    @AppStorage(ThemeChoice.storageKey) private var themeChoice: ThemeChoice = .defaultChoice
+    @AppStorage(ThemeCSSParser.storageKey) private var customCSS = ""
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isImportingCSS = false
+    @State private var importFailed = false
+
+    private var resolvedTheme: AppTheme {
+        .resolve(choice: themeChoice, accentChoice: accent, css: customCSS, colorScheme: colorScheme)
+    }
+
+    private var cssResult: ThemeCSSParseResult {
+        ThemeCSSParser.parse(customCSS)
+    }
+
+    private var presetBinding: Binding<ThemePreset> {
+        Binding(
+            get: { themeChoice.preset },
+            set: { preset in
+                themeChoice = ThemeChoice(preset: preset, customAccentHex: themeChoice.customAccentHex)
+            },
+        )
+    }
+
+    private var customAccentBinding: Binding<Color> {
+        Binding(
+            get: { resolvedTheme.accent.color },
+            set: { color in
+                guard let hex = ThemeColor(color: color)?.hexString else { return }
+                themeChoice = ThemeChoice(preset: themeChoice.preset, customAccentHex: hex)
+            },
+        )
+    }
 
     var body: some View {
         SettingsPage {
@@ -656,6 +707,58 @@ private struct AppearanceSettingsView: View {
                             }
                         }
                     }
+                }
+            }
+
+            SettingsSection("preferences.appearance.theme", footer: "preferences.appearance.theme.footer") {
+                SettingsRow("preferences.appearance.theme") {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.fixed(64), spacing: 6), count: 4),
+                        alignment: .trailing,
+                        spacing: 8,
+                    ) {
+                        ForEach(ThemePreset.allCases) { preset in
+                            ThemeSwatch(
+                                preset: preset,
+                                fallbackAccent: resolvedTheme.accent.color,
+                                isSelected: preset == themeChoice.preset,
+                                colorScheme: colorScheme,
+                                action: { presetBinding.wrappedValue = preset },
+                            )
+                        }
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow(
+                    "preferences.appearance.custom_accent",
+                    subtitle: "preferences.appearance.custom_accent.detail",
+                ) {
+                    HStack(spacing: 8) {
+                        ColorPicker(
+                            "preferences.appearance.custom_accent",
+                            selection: customAccentBinding,
+                            supportsOpacity: false,
+                        )
+                        .labelsHidden()
+                        .accessibilityLabel(Text("preferences.appearance.custom_accent"))
+
+                        if themeChoice.customAccentHex != nil {
+                            Button("preferences.appearance.custom_accent.reset") {
+                                themeChoice = ThemeChoice(preset: themeChoice.preset, customAccentHex: nil)
+                            }
+                            .buttonStyle(.link)
+                            .font(.system(size: 11))
+                        }
+                    }
+                }
+
+                SettingsDivider()
+
+                SettingsRow("preferences.appearance.theme.preview") {
+                    ThemeLivePreview(theme: resolvedTheme)
+                        .frame(width: 220, height: 92)
                 }
             }
 
@@ -703,13 +806,293 @@ private struct AppearanceSettingsView: View {
                     }
                 }
             }
+
+            SettingsSection("preferences.appearance.custom_css", footer: "preferences.appearance.custom_css.detail") {
+                SettingsRow("preferences.appearance.custom_css.source") {
+                    HStack(spacing: 8) {
+                        Button("preferences.appearance.custom_css.import") {
+                            isImportingCSS = true
+                        }
+                        Button("preferences.appearance.custom_css.reset") {
+                            customCSS = ""
+                            importFailed = false
+                        }
+                        .disabled(customCSS.isEmpty)
+                    }
+                    .controlSize(.small)
+                }
+
+                SettingsDivider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    ZStack(alignment: .topLeading) {
+                        if customCSS.isEmpty {
+                            Text(verbatim: ThemeCSSParser.sample)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 12)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $customCSS)
+                            .font(.system(size: 11, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .padding(4)
+                            .frame(minHeight: 116)
+                            .accessibilityLabel(Text("preferences.appearance.custom_css"))
+                    }
+                    .background(
+                        Color.primary.opacity(0.045),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous),
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    }
+
+                    if importFailed || !cssResult.issues.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            if importFailed {
+                                issueRow { Text("preferences.appearance.custom_css.import_failed") }
+                            }
+                            ForEach(Array(cssResult.issues.prefix(5).enumerated()), id: \.offset) { _, issue in
+                                issueRow { issueText(issue) }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, SettingsStyle.rowInset)
+                .padding(.vertical, 10)
+            }
         }
+        .fileImporter(
+            isPresented: $isImportingCSS,
+            allowedContentTypes: [UTType(filenameExtension: "css") ?? .plainText, .plainText],
+            allowsMultipleSelection: false,
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessing {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+                if let data = try? Data(contentsOf: url),
+                   let text = String(data: data, encoding: .utf8)
+                {
+                    customCSS = text
+                    importFailed = false
+                } else {
+                    importFailed = true
+                }
+            case .failure:
+                importFailed = true
+            }
+        }
+    }
+
+    private func issueRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            content()
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(.orange)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func issueText(_ issue: ThemeCSSIssue) -> some View {
+        switch issue {
+        case .tooLong:
+            Text("preferences.appearance.custom_css.too_long")
+        case .unterminatedComment:
+            Text("preferences.appearance.custom_css.syntax")
+        case .unsafeContent:
+            Text("preferences.appearance.custom_css.unsafe")
+        case .invalidValue(let property):
+            Text("preferences.appearance.custom_css.invalid \(property)")
+        }
+    }
+}
+
+/// One theme's miniature window in the theme picker.
+private struct ThemeSwatch: View {
+    let preset: ThemePreset
+    let fallbackAccent: Color
+    let isSelected: Bool
+    let colorScheme: ColorScheme
+    let action: () -> Void
+
+    private var palette: ThemePalette {
+        preset.palette
+    }
+
+    private var accent: Color {
+        palette.accent?.color ?? fallbackAccent
+    }
+
+    private var baseTop: Color {
+        colorScheme == .dark ? Color(white: 0.32) : Color(white: 0.95)
+    }
+
+    private var baseBottom: Color {
+        colorScheme == .dark ? Color(white: 0.16) : Color(white: 0.80)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 4) {
+                ZStack {
+                    shape
+                        .fill(LinearGradient(colors: [baseTop, baseBottom], startPoint: .top, endPoint: .bottom))
+
+                    if !palette.backdropTop.isClear || !palette.backdropBottom.isClear {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [palette.backdropTop.color, palette.backdropBottom.color],
+                                startPoint: .top,
+                                endPoint: .bottom,
+                            ),
+                        )
+                    }
+
+                    HStack(spacing: 0) {
+                        Rectangle()
+                            .fill(palette.sidebarTint?.color ?? Color.primary.opacity(0.10))
+                            .frame(width: 15)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: 18, height: 3)
+                            Capsule()
+                                .fill(Color.primary.opacity(0.35))
+                                .frame(width: 22, height: 2)
+                        }
+                        .padding(.leading, 5)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(width: 54, height: 32)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(
+                        isSelected ? AnyShapeStyle(accent) : AnyShapeStyle(Color.primary.opacity(0.12)),
+                        lineWidth: isSelected ? 1.5 : 0.75,
+                    )
+                }
+
+                Text(preset.titleKey)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .frame(width: 64)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(preset.titleKey))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The live preview of the resolved theme, including custom accent and CSS overrides.
+private struct ThemeLivePreview: View {
+    let theme: AppTheme
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let dark = theme.isDarkSurface(for: colorScheme)
+        let primary = theme.primaryTextColor(for: colorScheme)
+        let secondary = theme.secondaryTextColor(for: colorScheme)
+
+        ZStack {
+            shape.fill(
+                LinearGradient(
+                    colors: dark
+                        ? [Color(white: 0.24), Color(white: 0.10)]
+                        : [Color(white: 0.96), Color(white: 0.84)],
+                    startPoint: .top,
+                    endPoint: .bottom,
+                ),
+            )
+
+            if !theme.backdropTop.isClear || !theme.backdropBottom.isClear {
+                shape.fill(
+                    LinearGradient(
+                        colors: [theme.backdropTop.color, theme.backdropBottom.color],
+                        startPoint: .top,
+                        endPoint: .bottom,
+                    ),
+                )
+            }
+
+            if theme.glassDarkness > 0 {
+                shape.fill(Color.black.opacity(theme.glassDarkness * 0.42))
+            }
+
+            if let tint = theme.glassTint {
+                shape.fill(tint.color)
+            }
+
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 2) {
+                        ForEach(0 ..< 3, id: \.self) { _ in
+                            Circle()
+                                .fill(primary.opacity(0.45))
+                                .frame(width: 2.5, height: 2.5)
+                        }
+                    }
+                    Capsule()
+                        .fill(theme.accent.color)
+                        .frame(width: 22, height: 4)
+                    Capsule()
+                        .fill(primary.opacity(0.35))
+                        .frame(width: 17, height: 3)
+                }
+                .padding(8)
+                .frame(width: 56)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
+                .background(theme.sidebarTint?.color ?? Color.clear)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: "Swiftify")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(primary)
+                    Text(verbatim: "Now playing")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(secondary)
+                    HStack(spacing: 4) {
+                        Capsule()
+                            .fill(theme.accent.color)
+                            .frame(width: 46, height: 8)
+                        Capsule()
+                            .fill(secondary)
+                            .frame(width: 24, height: 8)
+                    }
+                }
+                .padding(9)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("preferences.appearance.theme.preview"))
     }
 }
 
 // MARK: - Playback
 
-/// What plays on this Mac: Spotify's Soloist, the only player, and its key.
+/// What this Mac shows while playing: Spotify Canvas.
 private struct PlaybackSettingsView: View {
     @AppStorage("showTrackCanvas") private var showTrackCanvas = true
 
@@ -723,348 +1106,42 @@ private struct PlaybackSettingsView: View {
                 )
             }
 
-            SoloistSettingsSection()
-            SoundSettingsSection()
+            NativePlayerSettingsSection()
         }
     }
 }
 
-/// What Soloist plays with: Spotify's own normalization and equalizer, the two settings its
-/// mobile app edits on the same service. Both are stored on the device, so they survive a
-/// restart of the app and apply from the next track.
-private struct SoundSettingsSection: View {
-    private let engine = SoloistEngine.shared
+/// The native player's streaming quality. Stored locally, and applied from the next track on.
+private struct NativePlayerSettingsSection: View {
+    @AppStorage("nativeAudioQuality") private var nativeQualityRaw = AudioQuality.automatic.rawValue
 
-    var body: some View {
-        // Read once here, so this page sees the values arrive and the switches are drawn from
-        // what Spotify has rather than from the moment they first appeared.
-        let sound = engine.deviceSound
-
-        return SettingsSection("soloist.sound", footer: "soloist.sound.footer") {
-            VStack(alignment: .leading, spacing: 0) {
-                SoundToggle(
-                    title: "soloist.sound.normalize",
-                    subtitle: "soloist.sound.normalize.detail",
-                    value: sound?.normalize ?? false,
-                    enabled: sound != nil,
-                ) { isOn in
-                    await engine.setNormalize(isOn)
-                }
-
-                SettingsDivider()
-
-                SoundToggle(
-                    title: "soloist.sound.equalizer",
-                    subtitle: "soloist.sound.equalizer.detail",
-                    value: sound?.equalizerEnabled ?? false,
-                    enabled: sound != nil,
-                ) { isOn in
-                    await engine.setEqualizerEnabled(isOn)
-                }
-
-                if sound?.equalizerEnabled == true {
-                    SettingsDivider()
-
-                    VStack(spacing: 10) {
-                        ForEach(0 ..< 6, id: \.self) { band in
-                            EqualizerBandRow(band: band)
-                        }
-                    }
-                    .padding(.horizontal, SettingsStyle.rowInset)
-                    .padding(.vertical, 10)
-                }
-            }
-        }
-        .task(id: engine.deviceId) {
-            await engine.loadDeviceSound()
-        }
-    }
-}
-
-/// A switch that shows Spotify's value and flips at once: the write is asynchronous, and a
-/// toggle bound straight to it would read its old value back before the write had run and snap
-/// to the position it started from.
-private struct SoundToggle: View {
-    let title: LocalizedStringKey
-    let subtitle: LocalizedStringKey
-    /// What Spotify has. A write that fails comes back as another value, which resets the switch.
-    let value: Bool
-    let enabled: Bool
-    let set: (Bool) async -> Void
-
-    @State private var isOn: Bool
-
-    init(
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey,
-        value: Bool,
-        enabled: Bool,
-        set: @escaping (Bool) async -> Void,
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.value = value
-        self.enabled = enabled
-        self.set = set
-        _isOn = State(initialValue: value)
+    private var quality: AudioQuality {
+        AudioQuality(rawValue: nativeQualityRaw) ?? .automatic
     }
 
     var body: some View {
-        SettingsToggleRow(
-            title: title,
-            subtitle: subtitle,
-            isOn: Binding(
-                get: { isOn },
-                set: { new in
-                    isOn = new
-                    Task { await set(new) }
-                },
-            ),
-        )
-        .disabled(!enabled)
-        .onChange(of: value) { _, new in
-            isOn = new
-        }
-    }
-}
-
-private struct EqualizerBandRow: View {
-    let band: Int
-
-    @State private var gain: Double = 0
-    private let engine = SoloistEngine.shared
-
-    private static let names: [LocalizedStringKey] = [
-        "soloist.sound.band.low_shelf",
-        "soloist.sound.band.low_peak",
-        "soloist.sound.band.low_mid",
-        "soloist.sound.band.high_mid",
-        "soloist.sound.band.high_peak",
-        "soloist.sound.band.high_shelf",
-    ]
-
-    /// The band's gain in dB, as Spotify stores it.
-    private static func shown(_ stored: Float?) -> Double {
-        Double(stored ?? 0)
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(Self.names[band])
-                .frame(width: 92, alignment: .leading)
-
-            Slider(value: $gain, in: -12 ... 12, step: 0.5) { isEditing in
-                guard !isEditing else { return }
-                Task { await engine.setEqualizerGain(Float(gain), band: band) }
-            }
-
-            Text(verbatim: String(format: "%+.1f dB", gain))
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .trailing)
-        }
-        .onAppear { gain = Self.shown(engine.deviceSound?.equalizerGains[band]) }
-        .onChange(of: engine.deviceSound) { _, sound in
-            guard let sound, sound.equalizerGains.indices.contains(band) else { return }
-            gain = Self.shown(sound.equalizerGains[band])
-        }
-    }
-}
-
-/// Spotify's Soloist as this Mac's player: the key, the download, and where it stands
-/// (`SoloistEngine`), with the build it runs and how long that has left. Once set up, the key
-/// shows as saved, never as itself, and Change opens the field again: a new key restarts
-/// Soloist with it.
-private struct SoloistSettingsSection: View {
-    @AppStorage(SoloistEngine.setUpKey) private var isSetUp = false
-    @State private var key = ""
-    @State private var isChangingKey = false
-    private let engine = SoloistEngine.shared
-
-    var body: some View {
-        SettingsSection("Spotify Soloist", footer: "soloist.footer") {
-            VStack(alignment: .leading, spacing: 0) {
-                if isSetUp {
-                    SettingsRow("soloist.status") {
-                        Text(statusText)
-                            .font(.system(size: 12))
-                            .foregroundStyle(isFailed ? Color.red : Color.secondary)
-                    }
-                    SettingsDivider()
-                }
-
-                if !editsKey {
-                    SettingsRow("soloist.key") {
-                        HStack(spacing: 8) {
-                            Text("soloist.key_saved")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                            Button("soloist.edit_key") { isChangingKey = true }
-                                .controlSize(.small)
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            SecureField("soloist.key", text: $key)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12))
-                                .frame(maxWidth: 320)
-
-                            if isChangingKey {
-                                Button("action.cancel") {
-                                    key = ""
-                                    isChangingKey = false
-                                }
-                                .controlSize(.small)
+        SettingsSection("native.playback.section", footer: "native.playback.footer") {
+            SettingsRow("soloist.quality") {
+                Menu {
+                    ForEach(AudioQuality.allCases, id: \.self) { option in
+                        Button {
+                            nativeQualityRaw = option.rawValue
+                            SpotifyPlayer.setNativeAudioQuality(option)
+                        } label: {
+                            if option == quality {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
                             }
-                            Button(isSetUp ? "soloist.change_key" : "soloist.use") {
-                                let entered = key
-                                key = ""
-                                isChangingKey = false
-                                Task { await engine.choose(key: entered) }
-                            }
-                            .controlSize(.small)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                            Spacer(minLength: 8)
-                        }
-
-                        Link("soloist.get_key", destination: URL(string: "https://developer.spotify.com/dashboard/soloist")!)
-                            .font(.system(size: 11))
-                    }
-                    .padding(.horizontal, SettingsStyle.rowInset)
-                    .padding(.vertical, 10)
-                }
-
-                if isSetUp, let build = engine.build {
-                    SettingsDivider()
-
-                    SettingsRow("soloist.version") {
-                        HStack(spacing: 8) {
-                            if engine.isReinstalling {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-                            Text(verbatim: build.version)
-                                .font(.system(size: 12).monospaced())
-                                .foregroundStyle(.secondary)
-                            Button("soloist.reinstall") {
-                                Task { await engine.reinstall() }
-                            }
-                            .controlSize(.small)
-                            .disabled(engine.isReinstalling || engine.status == .installing || engine.status == .starting)
                         }
                     }
-
-                    if let reinstallError = engine.reinstallError {
-                        Text(verbatim: reinstallError)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, SettingsStyle.rowInset)
-                            .padding(.bottom, 6)
-                    }
-
-                    SettingsRow("soloist.validity") {
-                        Text("soloist.validity_value \(Self.daysLeft(until: build.expires)) \(build.expires.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if let deviceId = engine.readyDeviceId {
-                    SettingsDivider()
-                    SettingsRow("soloist.quality") {
-                        QualityPicker()
-                    }
-                    .task(id: deviceId) { await engine.loadAudioQuality() }
-                }
-            }
-        }
-    }
-
-    /// "89 days": a build runs for 90 days, and Swiftify renews it in its last 30.
-    private static func daysLeft(until expiry: Date) -> String {
-        dayFormatter.string(from: Date(), to: max(expiry, Date())) ?? ""
-    }
-
-    private static let dayFormatter: DateComponentsFormatter = {
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.day]
-        formatter.unitsStyle = .full
-        return formatter
-    }()
-
-    /// The field shows until a key is set up, while the user changes it, and while Soloist has
-    /// failed, since its errors ask for the key again.
-    private var editsKey: Bool {
-        !isSetUp || isChangingKey || isFailed
-    }
-
-    private var isFailed: Bool {
-        if case .failed = engine.status {
-            true
-        } else {
-            false
-        }
-    }
-
-    private var statusText: String {
-        switch engine.status {
-        case .off: String(localized: "soloist.status.off")
-        case .installing: String(localized: "soloist.status.installing")
-        case .starting: String(localized: "soloist.status.starting")
-        case .waitingForPairing: String(localized: "soloist.status.pairing")
-        case .ready where PlayerModel.shared.isPlayingHere: String(localized: "soloist.status.playing")
-        case .ready: String(localized: "soloist.status.ready")
-        case let .failed(message): message
-        }
-    }
-}
-
-/// The quality Spotify streams to Soloist at. Spotify stores it for the device, as the phone's
-/// Settings → Media quality does, and Soloist takes it from the next song on. Empty until read.
-private struct QualityPicker: View {
-    private let engine = SoloistEngine.shared
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 3) {
-            Menu {
-                ForEach(AudioQuality.allCases, id: \.self) { quality in
-                    Button {
-                        Task { await engine.setAudioQuality(quality) }
-                    } label: {
-                        if quality == engine.audioQuality {
-                            Label(quality.title, systemImage: "checkmark")
-                        } else {
-                            Text(quality.title)
-                        }
-                    }
-                }
-            } label: {
-                if let quality = engine.audioQuality {
+                } label: {
                     SettingsMenuLabel(title: quality.title)
-                } else {
-                    SettingsMenuLabel(title: "soloist.quality")
                 }
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(engine.audioQuality == nil)
-
-            if let error = engine.audioQualityError {
-                Text(verbatim: error)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.red)
-            } else {
-                Text("soloist.quality.next_song")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
             }
         }
     }
@@ -1256,7 +1333,7 @@ private struct AboutSettingsView: View {
             SettingsPill(text: "about.license")
         }, content: {
             SettingsRow("about.components.playback") {
-                Text(verbatim: "Soloist")
+                Text(verbatim: "PlayPlay")
                     .font(.system(size: 12).monospaced())
                     .foregroundStyle(.secondary)
             }

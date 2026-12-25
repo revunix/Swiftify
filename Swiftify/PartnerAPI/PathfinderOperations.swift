@@ -212,6 +212,12 @@ nonisolated struct PathfinderOperation: Sendable, Equatable {
         sha256Hash: "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0",
     )
 
+    /// The grouped credits of a track, as the desktop client's Credits modal shows them.
+    static let trackCredits = PathfinderOperation(
+        name: "queryTrackCreditsGroupedModal",
+        sha256Hash: "c5ac6204bd7548b8c191923166af82bd119ae3ac6d775354d56ed0dbe54bba3d",
+    )
+
     /// The looping Canvas video for a track, where Spotify has one.
     ///
     /// Unlike the hashes above, this one was not harvested from the live web player: it comes

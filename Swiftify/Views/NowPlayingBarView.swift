@@ -28,16 +28,31 @@ struct NowPlayingBarView: View {
     @State private var showDevices = false
     @State private var showNewPlaylistDialog = false
     @State private var showPlaylistPicker = false
+    @State private var showDJPanel = false
+    @State private var trackAttributes = TrackAttributesService()
 
     /// Whether something is currently playing or queued
     private var hasPlayback: Bool {
         playbackViewModel.currentTrackUri != nil
     }
 
+    /// The local file the bar shows, when a local file plays instead of a Spotify track.
+    private var localTrack: LocalFile? {
+        guard let uri = playbackViewModel.currentTrackUri ?? player.playback?.trackUri,
+              let id = LocalFile.id(from: uri)
+        else { return nil }
+        return LocalFileLibrary.shared.files.first { $0.id == id }
+    }
+
+    private var isLocalPlayback: Bool {
+        LocalFile.isLocalURI(playbackViewModel.currentTrackUri ?? player.playback?.trackUri ?? "")
+    }
+
+    private var localPlayback: LocalPlaybackCoordinator {
+        LocalPlaybackCoordinator.shared
+    }
+
     static let maxBarWidth: CGFloat = 720
-    /// The mini player is a window, not a floating bar: it keeps the width the bar had, which
-    /// fits transport, the track and the output controls without stretching across a desktop.
-    static let miniPlayerWidth: CGFloat = 780
     private static let barHeight: CGFloat = 60
     private static let barBottomPadding: CGFloat = 12
 
@@ -54,20 +69,20 @@ struct NowPlayingBarView: View {
     /// The room a scrolling page leaves under its end, which the bar floats over, with 20 to spare.
     static let contentClearance = barHeight + barBottomPadding + 20
 
-    private var isMini: Bool {
-        windowState.isMiniPlayerMode
-    }
-
     var body: some View {
         playerLayout
-            .frame(height: isMini ? nil : Self.barHeight)
-            .frame(maxWidth: isMini ? .infinity : Self.maxBarWidth, maxHeight: isMini ? .infinity : nil)
+            .frame(height: Self.barHeight)
+            .frame(maxWidth: Self.maxBarWidth)
             .onGeometryChange(for: Fit.self) { Fit(width: $0.size.width) } action: { fit = $0 }
-            .modifier(NowPlayingBarBackground(isMiniPlayerMode: isMini))
-            .padding(.horizontal, isMini ? 0 : 20)
-            .padding(.bottom, isMini ? 0 : Self.barBottomPadding)
+            .modifier(NowPlayingBarBackground())
+            .padding(.horizontal, 20)
+            .padding(.bottom, Self.barBottomPadding)
             .task(id: playbackViewModel.currentTrackId) {
                 await resolveCurrentTrackMetadataIfNeeded()
+            }
+            .task(id: playbackViewModel.currentTrackId) {
+                guard let trackId = playbackViewModel.currentTrackId else { return }
+                await trackAttributes.load(trackId: trackId)
             }
             .newPlaylistPrompt(
                 isPresented: $showNewPlaylistDialog,
@@ -87,7 +102,7 @@ struct NowPlayingBarView: View {
         HStack(spacing: 8) {
             playbackControls
 
-            if playbackViewModel.currentTrack == nil {
+            if playbackViewModel.currentTrackUri == nil, !player.isDJNarrating {
                 // Music's bar, with nothing playing: the app's mark in the middle.
                 HStack {
                     Spacer()
@@ -105,7 +120,11 @@ struct NowPlayingBarView: View {
                     Button {
                         openCurrentAlbum()
                     } label: {
-                        albumArt(size: 34)
+                        if player.isDJNarrating {
+                            DJMarkView(isSpeaking: player.playback?.isPlaying ?? false, size: 34)
+                        } else {
+                            albumArt(size: 34)
+                        }
                     }
                     .buttonStyle(.plain)
                     .contentShape(.rect)
@@ -143,10 +162,13 @@ struct NowPlayingBarView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
+            if player.isDJActive {
+                djIndicator
+            }
+
             // Every device the account has, right here; the Speakers page is still a click away
             // for its detail.
             Button {
-                exitMiniPlayerIfNeeded()
                 showDevices.toggle()
             } label: {
                 Image(systemName: "airplayaudio")
@@ -162,30 +184,19 @@ struct NowPlayingBarView: View {
 
             VolumeControl()
 
-            // The mini player has no inspector, and this is its only way back to the full window
-            // that is not in a menu.
-            if isMini {
-                Button {
-                    windowState.toggleMiniPlayerMode()
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .named("mini_player.restore")
-            } else {
-                // The same accent as the queue button while the drawer is open; a plain button
-                // rather than a toggle, whose selected state was a filled capsule rather than
-                // the lit glyph Music's bar has.
-                Button {
-                    windowState.isInspectorPresented.toggle()
-                } label: {
-                    Image(systemName: "sidebar.right")
-                        .foregroundStyle(windowState.isInspectorPresented ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                }
-                .buttonStyle(.plain)
-                .named("inspector.title")
-                .help("inspector.title")
-                .accessibilityLabel("inspector.title")
+            // The same accent as the queue button while the drawer is open; a plain button
+            // rather than a toggle, whose selected state was a filled capsule rather than
+            // the lit glyph Music's bar has.
+            Button {
+                windowState.isInspectorPresented.toggle()
+            } label: {
+                Image(systemName: "sidebar.right")
+                    .foregroundStyle(windowState.isInspectorPresented ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             }
+            .buttonStyle(.plain)
+            .named("inspector.title")
+            .help("inspector.title")
+            .accessibilityLabel("inspector.title")
         }
         .font(.system(size: 14, weight: .medium))
         .buttonStyle(.borderless)
@@ -195,7 +206,13 @@ struct NowPlayingBarView: View {
 
     @ViewBuilder
     private func albumArt(size: CGFloat) -> some View {
-        if let url = playbackViewModel.currentTrack?.images.url(for: size, scale: displayScale) {
+        if let data = localTrack?.artworkData, let image = NSImage(data: data) {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: 6))
+        } else if let url = playbackViewModel.currentTrack?.images.url(for: size, scale: displayScale) {
             let urlString = url.absoluteString
             if let cachedImage = cachedAlbumArtImage, cachedAlbumArtURL == urlString {
                 // Use cached image
@@ -282,23 +299,46 @@ struct NowPlayingBarView: View {
             } else if player.isDJNarrating {
                 // The DJ talking, where a song's title and artist would be: a narration segment
                 // has no track in the store, so the row's own mark is all that names it. The
-                // waveform moves while it speaks.
-                Label {
-                    Text("player.dj_speaking")
-                } icon: {
-                    Image(systemName: "waveform")
-                        .symbolEffect(.variableColor.iterative, isActive: player.playback?.isPlaying ?? false)
+                // waveform moves while it speaks, and the line under it is what he is saying.
+                VStack(alignment: .leading, spacing: 2) {
+                    Label {
+                        Text("player.dj_speaking")
+                    } icon: {
+                        Image(systemName: "waveform")
+                            .symbolEffect(.variableColor.iterative, isActive: player.playback?.isPlaying ?? false)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityElement(children: .combine)
+
+                    Text(verbatim: player.djCaption ?? "Spotify DJ")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
-                .font(.subheadline.weight(.semibold))
-                .accessibilityElement(children: .combine)
+            } else if let local = localTrack {
+                Text(local.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text(verbatim: local.artist.isEmpty ? String(localized: "local_files.unknown_artist") : local.artist)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             } else if let track = playbackViewModel.currentTrack {
                 Text(track.name)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text(track.artistName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(track.artistName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    if let attributes = trackAttributes.attributes(for: track.id) {
+                        TrackAttributeBadge(attributes: attributes)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: trackAttributes.attributes(for: track.id))
             }
         }
         .animation(.easeInOut(duration: 0.2), value: playbackViewModel.errorMessage)
@@ -323,16 +363,21 @@ struct NowPlayingBarView: View {
 
     private func openCurrentAlbum() {
         guard let albumId = playbackViewModel.currentTrack?.albumId else { return }
-        exitMiniPlayerIfNeeded()
         navigationCoordinator.navigateToAlbumSection(albumId: albumId)
     }
 
     private var playbackControls: some View {
         HStack(spacing: 4) {
-            shuffleToggle
+            if !player.isDJActive {
+                shuffleToggle
+            }
 
             Button {
-                playbackViewModel.previous()
+                if isLocalPlayback {
+                    localPlayback.previous()
+                } else {
+                    playbackViewModel.previous()
+                }
             } label: {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 15, weight: .semibold))
@@ -343,7 +388,9 @@ struct NowPlayingBarView: View {
             .disabled(!hasPlayback)
 
             Button {
-                if playbackViewModel.isPlaying {
+                if isLocalPlayback {
+                    localPlayback.togglePlayPause()
+                } else if playbackViewModel.isPlaying {
                     playbackViewModel.pause()
                 } else {
                     playbackViewModel.resume()
@@ -357,7 +404,11 @@ struct NowPlayingBarView: View {
             .named(playbackViewModel.isPlaying ? "action.pause" : "action.play")
 
             Button {
-                playbackViewModel.next()
+                if isLocalPlayback {
+                    localPlayback.next()
+                } else {
+                    playbackViewModel.next()
+                }
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 15, weight: .semibold))
@@ -367,7 +418,9 @@ struct NowPlayingBarView: View {
             .named("menu.next_track")
             .disabled(!playbackViewModel.hasNext)
 
-            repeatButton
+            if !player.isDJActive {
+                repeatButton
+            }
         }
         .font(.system(size: 14, weight: .medium))
         .buttonStyle(.borderless)
@@ -409,6 +462,53 @@ struct NowPlayingBarView: View {
         .help(mode == .off && !playbackViewModel.canRepeat ? "repeat.unavailable" : repeatName(mode))
     }
 
+    /// The DJ's presence in the player bar: the blue capsule and mark from rustify, lit while the
+    /// DJ talks, and the way into its panel and settings.
+    private var djIndicator: some View {
+        let speaking = player.isDJNarrating && (player.playback?.isPlaying ?? false)
+        return Button {
+            showDJPanel.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                DJMarkView(isSpeaking: speaking, size: fit == .everything ? 22 : 20)
+                if fit == .everything {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if player.isDJNarrating {
+                            Text("player.dj_speaking")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        } else {
+                            Text("nav.dj")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        Text(verbatim: "Spotify DJ")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                }
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, fit == .everything ? 10 : 4)
+            .padding(.vertical, 3)
+            .contentShape(.capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .help("dj.ask_title")
+        .accessibilityLabel("dj.ask_title")
+        .popover(isPresented: $showDJPanel, arrowEdge: .bottom) {
+            DJPanelView()
+                .frame(width: 364)
+        }
+        .onChange(of: player.isDJActive) { _, isActive in
+            if !isActive {
+                showDJPanel = false
+            }
+        }
+    }
+
     private func repeatName(_ mode: RepeatMode) -> LocalizedStringKey {
         switch mode {
         case .off: "repeat.off"
@@ -429,11 +529,58 @@ struct NowPlayingBarView: View {
             debugLog("NowPlayingBarView", "Failed to load metadata for \(trackId): \(error)")
         }
     }
+}
 
-    private func exitMiniPlayerIfNeeded() {
-        if isMini {
-            windowState.toggleMiniPlayerMode()
+// MARK: - Track attributes
+
+/// The playing track's tempo and key in a small Liquid Glass capsule, `BPM 128 · 8A`.
+///
+/// Only drawn when Spotify has attributes for the track; its width is bounded so a long key
+/// or a narrow bar cannot push the track's title or controls out of place.
+private struct TrackAttributeBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let attributes: TrackAudioAttributes
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let color = attributes.keyColor {
+                Circle()
+                    .fill(Color(rgb: color))
+                    .frame(width: 5, height: 5)
+            }
+
+            Text(verbatim: attributes.displayText)
+                .font(.system(size: 9, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .glassEffect(
+            .regular.tint(colorScheme == .dark ? Color.black.opacity(0.16) : Color.white.opacity(0.22)),
+            in: .capsule,
+        )
+        .overlay {
+            Capsule()
+                .strokeBorder(.white.opacity(colorScheme == .dark ? 0.12 : 0.45), lineWidth: 0.5)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: attributes.displayText))
+    }
+}
+
+private extension Color {
+    init(rgb: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255,
+            opacity: 1,
+        )
     }
 }
 
@@ -448,14 +595,11 @@ private struct TrackProgress<Info: View>: View {
     @Environment(PlaybackViewModel.self) private var playbackViewModel
     @Environment(PlayerModel.self) private var player
 
-    /// The quality Spotify streams to Soloist, shown under the time — while Soloist is what
-    /// plays, since it is its streaming quality and not another device's.
-    private let engine = SoloistEngine.shared
-
     let showsTime: Bool
     let info: Info
 
     @State private var isHovering = false
+    @AppStorage("nativeAudioQuality") private var nativeQualityRaw = AudioQuality.automatic.rawValue
 
     var body: some View {
         TimelineView(.animation(minimumInterval: isHovering ? 0.1 : 1.0, paused: !playbackViewModel.isPlaying)) { _ in
@@ -470,14 +614,14 @@ private struct TrackProgress<Info: View>: View {
                     info
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if showsTime {
+                    if showsTime, !player.isDJNarrating {
                         VStack(alignment: .trailing, spacing: 1) {
                             Text(verbatim: "\(position) / \(duration)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
 
-                            if player.isPlayingHere, let quality = engine.audioQuality {
+                            if player.isPlayingHere, let quality = AudioQuality(rawValue: nativeQualityRaw) {
                                 Text(quality.title)
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
@@ -488,25 +632,29 @@ private struct TrackProgress<Info: View>: View {
                     }
                 }
 
-                Slider(
-                    value: Binding(
-                        get: { Double(positionMs) },
-                        set: { playbackViewModel.seek(to: UInt32($0)) },
-                    ),
-                    in: 0 ... Double(max(durationMs, 1)),
-                )
-                .controlSize(.mini)
-                .frame(height: 8)
-                // Its value is milliseconds, which accessibility would read out as they are.
-                .accessibilityLabel("now_playing.position")
-                .accessibilityValue(Text("now_playing.position_value \(position) \(duration)"))
-                .onHover { isHovering = $0 }
+                if !player.isDJNarrating {
+                    Slider(
+                        value: Binding(
+                            get: { Double(positionMs) },
+                            set: { newValue in
+                                let target = UInt32(newValue)
+                                if LocalFile.isLocalURI(playbackViewModel.currentTrackUri ?? "") {
+                                    LocalPlaybackCoordinator.shared.seek(to: target)
+                                } else {
+                                    playbackViewModel.seek(to: target)
+                                }
+                            },
+                        ),
+                        in: 0 ... Double(max(durationMs, 1)),
+                    )
+                    .controlSize(.mini)
+                    .frame(height: 8)
+                    // Its value is milliseconds, which accessibility would read out as they are.
+                    .accessibilityLabel("now_playing.position")
+                    .accessibilityValue(Text("now_playing.position_value \(position) \(duration)"))
+                    .onHover { isHovering = $0 }
+                }
             }
-        }
-        // Soloist's device id arrives with its registration, so the quality is read then rather
-        // than at the bar's first appearance, when there is nothing to ask about.
-        .task(id: engine.deviceId) {
-            await engine.loadAudioQuality()
         }
     }
 }
@@ -635,30 +783,23 @@ private struct VolumeControl: View {
 
 // MARK: - Glass Effect Background
 
-/// Applies the bar's Liquid Glass: the floating capsule in the window, and the window's own
-/// glass behind the mini player, which fills its frame.
+/// Applies the bar's Liquid Glass: the floating capsule in the window.
 private struct NowPlayingBarBackground: ViewModifier {
-    let isMiniPlayerMode: Bool
-
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        if isMiniPlayerMode {
-            content
-        } else {
-            // A neutral glass, not the cover's colour, with a hairline edge that separates it
-            // from the page.
-            content
-                .glassEffect(
-                    .regular.tint(colorScheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.16)),
-                    in: .capsule,
-                )
-                .overlay {
-                    Capsule()
-                        .strokeBorder(.white.opacity(colorScheme == .dark ? 0.12 : 0.5), lineWidth: 0.5)
-                }
-                .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
-        }
+        // A neutral glass, not the cover's colour, with a hairline edge that separates it
+        // from the page.
+        content
+            .glassEffect(
+                .regular.tint(colorScheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.16)),
+                in: .capsule,
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(.white.opacity(colorScheme == .dark ? 0.12 : 0.5), lineWidth: 0.5)
+            }
+            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
     }
 }
 

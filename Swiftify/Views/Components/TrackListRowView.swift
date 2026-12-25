@@ -19,11 +19,16 @@ struct TrackColumns {
     let song: CGFloat
     let rating: CGFloat = 76
     let artist: CGFloat
+    let showsPlays: Bool
+    let plays: CGFloat
     let time: CGFloat = 58
     let actions: CGFloat = 84
 
-    init(width: CGFloat) {
+    init(width: CGFloat, showsPlays: Bool = false) {
+        self.showsPlays = showsPlays
+        plays = showsPlays ? 88 : 0
         let fixed = Self.horizontalPadding * 2 + rating + time + actions + Self.spacing * 4
+            + (showsPlays ? plays + Self.spacing : 0)
         let flexible = max(width - fixed, 260)
         song = (flexible * 0.58).rounded()
         artist = flexible - song
@@ -177,6 +182,14 @@ struct TrackListRowView: View {
                     .foregroundStyle(isSelected ? Color.white : Color.secondary)
                     .lineLimit(1)
                     .frame(width: columns.artist, alignment: .leading)
+
+                if columns.showsPlays {
+                    Text(verbatim: row.track.playcountFormatted ?? "")
+                        .font(.subheadline)
+                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .monospacedDigit()
+                        .frame(width: columns.plays, alignment: .trailing)
+                }
 
                 Text(row.track.durationFormatted)
                     .font(.subheadline)

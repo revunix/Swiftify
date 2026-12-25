@@ -83,7 +83,8 @@ struct RetryingAsyncImage<Content: View>: View {
         phase = .empty
         do {
             debugLog("RetryingAsyncImage", "[GET] \(url.absoluteString) (displayScale \(displayScale), screen \(NSScreen.main?.backingScaleFactor ?? 0))")
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let session = await ProxySession.currentSession()
+            let (data, _) = try await session.data(from: url)
             try Task.checkCancellation()
             guard let image = Self.image(from: data, at: displayPoints, scale: displayScale) else {
                 throw URLError(.cannotDecodeContentData)

@@ -66,28 +66,14 @@ nonisolated enum KeychainManager {
     /// Set once the stored login has been deleted, so the launch after does not ask again.
     static let storedLoginClearedKey = "clearedStoredLogin"
 
-    /// Deletes the reusable accesspoint login the built-in player kept, which nothing reads
-    /// since Soloist became the only player, and which is a live credential for the account.
-    /// Once, at launch (`SwiftifyApp.init`), beside `ContainerMigration`, which deletes the file
-    /// an older version kept it in: nothing writes it any more, so once is enough.
+    /// Deletes the reusable accesspoint login an older player kept, which nothing reads now
+    /// and which is a live credential for the account. Once, at launch (`SwiftifyApp.init`),
+    /// beside `ContainerMigration`, which deletes the file an older version kept it in:
+    /// nothing writes it any more, so once is enough.
     static func clearStoredLoginOnce(defaults: UserDefaults = .standard) {
         guard !defaults.bool(forKey: storedLoginClearedKey) else { return }
         delete(key: storedLoginKey, service: storedLoginService)
         defaults.set(true, forKey: storedLoginClearedKey)
-    }
-
-    // MARK: - Soloist key
-
-    private static let soloistService = "com.spotifly.soloist"
-    private static let soloistKey = "api_key"
-
-    /// The key from Spotify's Soloist dashboard, which Soloist needs to start (`SoloistEngine`).
-    static func saveSoloistKey(_ key: String) throws {
-        try save(key: soloistKey, data: Data(key.utf8), service: soloistService)
-    }
-
-    static func loadSoloistKey() -> String? {
-        load(key: soloistKey, service: soloistService).map { String(decoding: $0, as: UTF8.self) }
     }
 
     // MARK: - Private Keychain Operations

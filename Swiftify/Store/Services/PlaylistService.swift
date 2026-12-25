@@ -348,6 +348,7 @@ final class PlaylistService {
             || current?.name != fetched.name
             || current?.description != fetched.description
             || current?.images != fetched.images
+            || tracks.contains(where: { store.tracks[$0.id] != $0 })
         guard changed else { return }
 
         store.upsertPlaylist(fetched)

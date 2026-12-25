@@ -27,6 +27,19 @@ nonisolated enum AudioQuality: Int, CaseIterable, Sendable {
     case high = 3
     case veryHigh = 4
     case lossless = 6
+
+    /// The native player's tier for this quality. Lossless picks FLAC 24/16 first and falls back
+    /// to Ogg only when Spotify refuses it; the lower tiers match rustify's format ranks.
+    var streamQuality: StreamQuality {
+        switch self {
+        case .automatic: .automatic
+        case .low: .low
+        case .normal: .normal
+        case .high: .high
+        case .veryHigh: .veryHigh
+        case .lossless: .lossless
+        }
+    }
 }
 
 /// The two calls of `spotify.playbacksettings.PlaybackSettingsService` the app makes, on

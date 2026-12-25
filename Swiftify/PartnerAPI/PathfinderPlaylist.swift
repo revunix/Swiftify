@@ -93,6 +93,22 @@ nonisolated struct PathfinderPlaylistItem: Decodable, Sendable {
     }
 }
 
+/// A play count arriving either as Spotify's GraphQL string or as a bare number.
+nonisolated struct PathfinderPlaycount: Decodable, Sendable {
+    let value: UInt64?
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let text = try? container.decode(String.self) {
+            value = UInt64(text)
+        } else if let number = try? container.decode(UInt64.self) {
+            value = number
+        } else {
+            value = nil
+        }
+    }
+}
+
 /// A track as a playlist lists it.
 nonisolated struct PathfinderPlaylistTrack: Decodable, Sendable {
     struct AlbumOfTrack: Decodable, Sendable {
@@ -110,6 +126,7 @@ nonisolated struct PathfinderPlaylistTrack: Decodable, Sendable {
     let albumOfTrack: AlbumOfTrack?
     let artists: PathfinderArtistList?
     let playability: PathfinderPlayability?
+    let playcount: PathfinderPlaycount?
 
     var id: String? {
         uri.flatMap(SpotifyURI.id(from:))

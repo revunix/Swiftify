@@ -1,0 +1,9 @@
+"widget.title" = "Lecture";
+"widget.description" = "Ce que Swiftify joue, avec lecture, précédent et suivant.";
+"widget.open" = "Ouvrir Swiftify";
+"widget.nothing_playing" = "Rien ne joue";
+"widget.play" = "Lire";
+"widget.pause" = "Pause";
+"widget.play_pause" = "Lire ou mettre en pause";
+"widget.next" = "Suivant";
+"widget.previous" = "Précédent";

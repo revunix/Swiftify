@@ -300,7 +300,8 @@ nonisolated enum KeymasterAuth {
 
         debugLog("KeymasterAuth", "[POST] \(tokenEndpoint.absoluteString)")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let session = await ProxySession.currentSession()
+        let (data, response) = try await session.data(for: request)
 
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1

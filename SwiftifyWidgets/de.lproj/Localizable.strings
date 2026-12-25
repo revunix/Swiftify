@@ -1,0 +1,9 @@
+"widget.title" = "Wiedergabe";
+"widget.description" = "Was Swiftify spielt, mit Wiedergabe, Zurück und Weiter.";
+"widget.open" = "Swiftify öffnen";
+"widget.nothing_playing" = "Nichts läuft";
+"widget.play" = "Wiedergabe";
+"widget.pause" = "Pause";
+"widget.play_pause" = "Wiedergabe oder Pause";
+"widget.next" = "Weiter";
+"widget.previous" = "Zurück";

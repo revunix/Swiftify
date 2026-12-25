@@ -33,6 +33,9 @@ extension EnvironmentValues {
 /// translucent page reads the desktop rather than a painted grey.
 struct WindowGlassBackground: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     /// True black is a painted surface, not a glass one: the setting asks for black instead of
     /// the dark material, so it wins over the transparency slider.
@@ -44,27 +47,61 @@ struct WindowGlassBackground: View {
         min(max(transparency, 0), 1)
     }
 
+    /// Increase Contrast strengthens the scrim and the theme's glass tint so controls sit on a
+    /// calmer surface.
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
+
     var body: some View {
-        if trueBlack, colorScheme == .dark {
-            Color.black
-                .ignoresSafeArea()
-        } else {
-            ZStack {
+        ZStack {
+            if reduceTransparency {
+                // Reduce Transparency: no material, an opaque window instead, still tinted by
+                // the chosen theme.
+                if trueBlack, colorScheme == .dark {
+                    Color.black
+                } else {
+                    Color(nsColor: .windowBackgroundColor)
+                }
+            } else if trueBlack, colorScheme == .dark {
+                Color.black
+            } else {
                 BehindWindowMaterial()
 
                 // The scrim is the transparency setting: more of the window colour as it is
                 // lowered, so at 0 the window is a solid surface and at 1 only the material
                 // remains.
                 Color(nsColor: .windowBackgroundColor)
-                    .opacity((1 - clarity) * 0.95)
+                    .opacity(min(1, (1 - clarity) * 0.95 + (increaseContrast ? 0.35 : 0)))
 
                 // A tint, not a fill: dark mode still needs the window to be darker than the
                 // desktop, but the material's blur and light stay underneath it.
                 if colorScheme == .dark {
-                    Color.black.opacity(0.16 * (0.4 + 0.6 * clarity))
+                    Color.black.opacity(0.16 * (0.4 + 0.6 * clarity) + (increaseContrast ? 0.12 : 0))
                 }
             }
-            .ignoresSafeArea()
+
+            themeOverlay
+        }
+        .ignoresSafeArea()
+    }
+
+    /// The theme's own colour on top of the material: a tint or gradient, an optional glass
+    /// tint, and the darkness the material is asked to carry.
+    @ViewBuilder
+    private var themeOverlay: some View {
+        if !theme.backdropTop.isClear || !theme.backdropBottom.isClear {
+            LinearGradient(
+                colors: [theme.backdropTop.color, theme.backdropBottom.color],
+                startPoint: .top,
+                endPoint: .bottom,
+            )
+        }
+        if let tint = theme.glassTint {
+            tint.color
+        }
+        if theme.glassDarkness > 0 {
+            Color.black.opacity(min(1, theme.glassDarkness * (increaseContrast ? 0.55 : 0.42)))
         }
     }
 }
@@ -92,11 +129,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         ChromeView(isMovableByBackground: isMovableByBackground)
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? ChromeView)?.isMovableByBackground = isMovableByBackground
+        nsView.window?.isMovableByWindowBackground = isMovableByBackground
+    }
 }
 
 private final class ChromeView: NSView {
-    let isMovableByBackground: Bool
+    var isMovableByBackground: Bool
 
     init(isMovableByBackground: Bool) {
         self.isMovableByBackground = isMovableByBackground
@@ -129,29 +169,39 @@ struct GlassCard: ViewModifier {
     var tint: Color?
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var increaseContrast: Bool {
+        colorSchemeContrast == .increased
+    }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
     }
 
-    /// The caller's tint where colour means something; otherwise the same slight darkening the
-    /// settings' cards use, so a card sits just above the window instead of turning grey.
+    /// The caller's tint where colour means something; otherwise the settings' cards use their
+    /// slight darkening, deepened by the theme's glass darkness and Increase Contrast, so a card
+    /// sits just above the window instead of turning grey.
     private var glassTint: Color? {
         if let tint {
             return tint
         }
-        return colorScheme == .dark ? .black.opacity(0.14) : nil
+        let base = colorScheme == .dark ? 0.14 : 0
+        let themed = base + theme.glassDarkness * (colorScheme == .dark ? 0.26 : 0.18)
+        let opacity = min(themed + (increaseContrast ? 0.10 : 0), 0.6)
+        return opacity > 0 ? .black.opacity(opacity) : nil
     }
 
     func body(content: Content) -> some View {
+        let border = colorScheme == .dark
+            ? Color.white.opacity(increaseContrast ? 0.34 : 0.10)
+            : Color.black.opacity(increaseContrast ? 0.28 : 0.08)
         content
             .clipShape(shape)
             .glassEffect(glassTint.map { .regular.tint($0) } ?? .regular, in: shape)
             .overlay {
-                shape.strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
-                    lineWidth: 0.5,
-                )
+                shape.strokeBorder(border, lineWidth: increaseContrast ? 1 : 0.5)
             }
     }
 }

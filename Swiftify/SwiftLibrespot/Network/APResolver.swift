@@ -23,7 +23,8 @@ public struct APResolver: Sendable {
         debugLog("APResolver", "[GET] \(urlString)")
 
         let url = URL(string: urlString)!
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let session = await ProxySession.currentSession()
+        let (data, response) = try await session.data(from: url)
 
         guard let httpResponse = response as? HTTPURLResponse,
               httpResponse.statusCode == 200

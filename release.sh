@@ -91,6 +91,18 @@ if [ "$FREE_RELEASE" = true ]; then
 
     echo -e "\n${YELLOW}Ad-hoc signing ${APP_PATH}...${NC}"
     codesign --force --deep --sign - "$APP_PATH"
+
+    # The widget extension is sandboxed and needs that entitlement to load at all; the deep
+    # ad-hoc signing above strips every nested entitlement. Sign it with its own, then seal the
+    # app around it again, since re-signing a nested bundle invalidates the outer signature.
+    WIDGET_APPEX="$APP_PATH/Contents/PlugIns/SwiftifyWidgets.appex"
+    if [ -d "$WIDGET_APPEX" ]; then
+        codesign --force --sign - \
+            --entitlements "${PWD}/SwiftifyWidgets/SwiftifyWidgets.entitlements" \
+            "$WIDGET_APPEX"
+        codesign --force --sign - "$APP_PATH"
+    fi
+
     codesign --verify --deep --strict "$APP_PATH"
 else
     # Export location for the notarized app

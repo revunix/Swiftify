@@ -172,7 +172,9 @@ struct PlaylistDetailView: View {
         // away with the songs instead of standing over them. The width is read once here so the
         // header and every row share the same columns.
         return GeometryReader { proxy in
-            let columns = TrackColumns(width: proxy.size.width)
+            let showsPlays = proxy.size.width >= 760
+                && tracks.prefix(30).contains { $0.playcount != nil }
+            let columns = TrackColumns(width: proxy.size.width, showsPlays: showsPlays)
 
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -279,6 +281,10 @@ struct PlaylistDetailView: View {
                 .overlay(alignment: .trailing) {
                     Divider().frame(height: 14)
                 }
+            if columns.showsPlays {
+                columnButton("table.plays", column: .plays)
+                    .frame(width: columns.plays, alignment: .trailing)
+            }
             columnButton("table.time", column: .duration)
                 .frame(width: columns.time, alignment: .trailing)
             Color.clear
@@ -325,6 +331,8 @@ struct PlaylistDetailView: View {
                 lhs.track.name.localizedStandardCompare(rhs.track.name) == .orderedAscending
             case .artist:
                 lhs.track.artistName.localizedStandardCompare(rhs.track.artistName) == .orderedAscending
+            case .plays:
+                (lhs.track.playcount ?? 0) < (rhs.track.playcount ?? 0)
             case .duration:
                 lhs.track.durationMs < rhs.track.durationMs
             case .added:

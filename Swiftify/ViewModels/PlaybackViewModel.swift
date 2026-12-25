@@ -27,11 +27,6 @@ final class PlaybackViewModel {
     /// the old account's service and store alive in this process-wide model.
     private weak var trackService: TrackService?
 
-    /// Set when a play request arrived with nowhere to serve it: Soloist, which plays for this
-    /// Mac, is not set up, and no other device is active. The view presents the alert that
-    /// opens Settings on this.
-    var needsSoloist = false
-
     var isLoading = false
 
     /// What the bar shows of the player's playback: its last report that had any, stopped if
@@ -71,6 +66,12 @@ final class PlaybackViewModel {
 
     var isPlaying: Bool {
         shown?.isPlaying ?? false
+    }
+
+    /// Whether the active device offers a next track, as the cluster reports it. The widget's
+    /// next button follows it.
+    var canSkipNext: Bool {
+        shown?.canSkipNext ?? false
     }
 
     var currentTrackUri: String? {
@@ -393,6 +394,7 @@ final class PlaybackViewModel {
     /// way would otherwise put the track back, and one without playback keeps it.
     private func endSession() async {
         await LibrespotClient.shared.shutdownAndCleanup()
+        seenInterruptionSequence = 0
         clearPlaybackState()
     }
 
@@ -406,34 +408,20 @@ final class PlaybackViewModel {
         anchorPosition(0)
     }
 
-    /// The device a play goes to, or nil after saying why there is none.
+    /// The device a play goes to, or nil when there is none.
     ///
-    /// Soloist plays for this Mac, so a ready Soloist takes every play, even while a phone is
-    /// active. Until it is ready, an active device serves the request, so a phone still plays
-    /// while Soloist starts. Only when neither exists is there anything to tell the user, and
-    /// what depends on whether Soloist is set up at all: the bar says it is not ready yet, or
-    /// the alert that opens Settings comes up.
-    ///
-    /// The cluster is the only source of the active device, and it needs the dealer socket the
-    /// session holds: with no session there are no devices, and a play has nowhere to go but a
-    /// ready Soloist, which needs the session too, to send from (`commandSource`).
+    /// This Mac's connected native player takes every play, even while a phone is active. Until
+    /// it connects, an active device serves the request, so a phone still plays while the
+    /// session starts.
     func playbackDevice(
         activeDeviceId: String?,
-        soloistIsSetUp: Bool = SoloistEngine.isSetUp,
-        soloistReadyId: String? = SoloistEngine.shared.readyDeviceId,
+        nativeDeviceId: String? = LibrespotClient.shared.currentConnectionState?.sessionConnected == true
+            ? LibrespotClient.shared.currentConnectionState?.deviceId : nil,
     ) -> String? {
-        if soloistIsSetUp, let soloistReadyId {
-            return soloistReadyId
+        if let nativeDeviceId, !nativeDeviceId.isEmpty {
+            return nativeDeviceId
         }
-        if let activeDeviceId {
-            return activeDeviceId
-        }
-        if soloistIsSetUp {
-            errorMessage = String(localized: "soloist.not_ready")
-        } else {
-            needsSoloist = true
-        }
-        return nil
+        return activeDeviceId
     }
 
     /// Plays a track or a context, wherever `playbackDevice` says. A row in a list passes its
@@ -459,6 +447,85 @@ final class PlaybackViewModel {
         // The one caller disables its button on an empty list, so this only guards `[0]`.
         guard !trackUris.isEmpty else { return }
         await start(.play(trackUris: trackUris))
+    }
+
+    // MARK: - DJ
+
+    /// Whether a typed DJ request is in flight, and why the last one failed.
+    var djRequestInFlight = false
+    var djRequestError: String?
+
+    /// Whether this session is playing Spotify's DJ context, or one of its spoken segments.
+    var isDJActive: Bool {
+        player.isDJActive
+    }
+
+    /// Whether the DJ is speaking right now.
+    var isDJNarrating: Bool {
+        player.isDJNarrating
+    }
+
+    /// The line the DJ is speaking now, while a spoken segment plays.
+    var djCaption: String? {
+        player.djCaption
+    }
+
+    /// Sends a typed request to Spotify DJ. A running DJ context gets the new set appended;
+    /// any other playback is replaced by the requested set.
+    func requestDJ(_ text: String) async {
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty, !djRequestInFlight else { return }
+        djRequestError = nil
+        djRequestInFlight = true
+        debugLog("DJ", "Request started: \(prompt)")
+        defer { djRequestInFlight = false }
+        await initializeIfNeeded()
+        guard isInitialized else {
+            djRequestError = String(localized: "error.player_not_initialized")
+            return
+        }
+        do {
+            try await LibrespotClient.shared.requestDJ(prompt)
+            debugLog("DJ", "Request accepted: \(prompt)")
+        } catch {
+            let message = (error as? DJError)?.errorDescription ?? error.localizedDescription
+            debugLog("DJ", "Request failed: \(message)")
+            djRequestError = message
+            errorMessage = message
+        }
+    }
+
+    /// Starts a fresh DJ set without a typed request, letting Spotify's DJ pick.
+    func pickDJ() async {
+        guard !djRequestInFlight else { return }
+        djRequestError = nil
+        djRequestInFlight = true
+        debugLog("DJ", "Let DJ pick started")
+        defer { djRequestInFlight = false }
+        await initializeIfNeeded()
+        guard isInitialized else {
+            djRequestError = String(localized: "error.player_not_initialized")
+            return
+        }
+        do {
+            try await LibrespotClient.shared.pickDJ()
+            debugLog("DJ", "Let DJ pick accepted")
+        } catch {
+            let message = (error as? DJError)?.errorDescription ?? error.localizedDescription
+            debugLog("DJ", "Let DJ pick failed: \(message)")
+            djRequestError = message
+            errorMessage = message
+        }
+    }
+
+    /// Skips the spoken segment that is playing now, without changing the setting for later.
+    func skipDJVoiceNow() {
+        Task { await LibrespotClient.shared.skipDJVoiceNow() }
+    }
+
+    /// Drops the DJ's spoken segments from now on, and skips one already playing.
+    func setSkipDJVoice(_ enabled: Bool) {
+        Task { await LibrespotClient.shared.setSkipDJVoice(enabled) }
     }
 
     /// Starts song radio: the track's station, a context like any other, played wherever `play`
@@ -541,24 +608,16 @@ final class PlaybackViewModel {
         return id
     }
 
-    /// Sends a transport command over connect-state to the active device, or with nobody
-    /// active to Soloist, which plays for this Mac. Returns whether the command was issued at
-    /// all.
+    /// Sends a transport command over connect-state to the device a play would go to. Returns
+    /// whether the command was issued at all.
     ///
     /// With nowhere to send it, nothing is issued, and the callers that move the UI
     /// optimistically must not do so for a command that never happened, hence the `Bool`
     /// rather than a plain dispatch. A failure is reported through `errorMessage`; the
     /// resulting playback state is left to what the cluster reports.
     ///
-    /// The cluster names one active device or **nobody**, and nobody is reached routinely: a
-    /// paused device drops out after a while, and Soloist starts out inactive. With nobody
-    /// active, a command goes to Soloist, as a play does, and `idleSoloist` stands in for it
-    /// where Soloist must first take the state over: Play hands it the last playback, which
-    /// the bar mirrors, so it plays from there. While Soloist is not ready, or not set up, the
-    /// command is explained as a play is (`playbackDevice`).
-    ///
-    /// Nobody active is checked here, before any request: connect-state addresses the target in
-    /// the *url*, so with nobody active there is no url to build.
+    /// The target is checked here, before any request: connect-state addresses it in the *url*,
+    /// so with no device there is no url to build.
     ///
     /// `promisesPosition` marks the commands whose caller moves the display ahead of
     /// playback — skips and seeks — and so have a promise to withdraw if they fail. Any
@@ -567,14 +626,12 @@ final class PlaybackViewModel {
     private func sendTransportCommand(
         _ command: ConnectCommand,
         promisesPosition: Bool = false,
-        idleSoloist: ((_ from: String, _ soloist: String) async throws -> Void)? = nil,
         declined: @escaping (SpclientError) -> Void = { _ in },
     ) -> Bool {
         sendTransportCommand(
             command.endpoint.rawValue,
             promisesPosition: promisesPosition,
             send: { try await SpclientAPI().sendCommand(command, from: $0, to: $1) },
-            idleSoloist: idleSoloist,
             declined: declined,
         )
     }
@@ -586,23 +643,13 @@ final class PlaybackViewModel {
         _ name: String,
         promisesPosition: Bool = false,
         send remote: @escaping (_ from: String, _ to: String) async throws -> Void,
-        idleSoloist: ((_ from: String, _ soloist: String) async throws -> Void)? = nil,
         declined: @escaping (SpclientError) -> Void = { _ in },
     ) -> Bool {
-        let send: (_ from: String, _ to: String) async throws -> Void
-        let to: String
-        if let active = player.activeDeviceId, !active.isEmpty {
-            send = remote
-            to = active
-        } else {
-            guard let soloist = playbackDevice(activeDeviceId: nil) else {
-                debugLog("PlaybackViewModel", "\(name) had no active device, and Soloist is not ready")
-                return false
-            }
-            debugLog("PlaybackViewModel", "\(name) had no active device - sending it to Soloist")
-            send = idleSoloist ?? remote
-            to = soloist
+        guard let to = playbackDevice(activeDeviceId: player.activeDeviceId) else {
+            debugLog("PlaybackViewModel", "\(name) dropped - no device available")
+            return false
         }
+        let send = remote
         guard let from = commandSource else {
             debugLog("PlaybackViewModel", "\(name) dropped - session not connected")
             return false
@@ -742,13 +789,9 @@ final class PlaybackViewModel {
         sendTransportCommand(.pause)
     }
 
-    /// Resumes the active device, or with nobody active hands Soloist the last playback, which
-    /// the bar mirrors: a transfer moves that state to Soloist and plays it there.
+    /// Resumes the active device.
     func resume() {
-        guard sendTransportCommand(
-            .resume,
-            idleSoloist: { try await SpclientAPI().transferPlayback(from: $0, to: $1) },
-        ) else {
+        guard sendTransportCommand(.resume) else {
             return
         }
 
@@ -1071,7 +1114,8 @@ final class PlaybackViewModel {
     private func downloadAlbumArt(from url: URL) {
         Task {
             do {
-                let (data, _) = try await URLSession.shared.data(from: url)
+                let session = await ProxySession.currentSession()
+                let (data, _) = try await session.data(from: url)
                 guard let image = NSImage(data: data) else { return }
 
                 // Update Now Playing on main actor
@@ -1117,10 +1161,24 @@ final class PlaybackViewModel {
     ///
     /// The playback state is the cluster's, mirrored from whichever device plays, Soloist
     /// included: a pause from a phone arrives here exactly as one sent from this Mac.
+    private var seenInterruptionSequence = 0
+
     private func observePlayer() {
         Task { [weak self, player] in
             for await _ in Observations({ player.connection }) {
                 self?.adoptConnectedSession()
+            }
+        }
+        Task { [weak self, player] in
+            for await interruption in Observations({ player.interruption }) {
+                guard let self else { continue }
+                guard let interruption else {
+                    self.seenInterruptionSequence = 0
+                    continue
+                }
+                guard interruption.sequence != self.seenInterruptionSequence else { continue }
+                self.seenInterruptionSequence = interruption.sequence
+                self.errorMessage = interruption.message
             }
         }
         Task { [weak self, player] in
@@ -1414,14 +1472,12 @@ final class PlaybackViewModel {
         volumeSubscription = volumeSubject
             .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
             .sink { [weak self] newVolume in
-                // To the active device only, never on to Soloist as a transport command goes: the
-                // drag was of the active device's volume, and a device that has gone inactive since
-                // has nothing to set.
+                // To the active device only: the drag was of that device's volume, and a device
+                // that has gone inactive since has nothing to set.
                 guard let self, isInitialized, let to = player.activeDeviceId, !to.isEmpty,
                       let from = commandSource else { return }
                 let percent = Int((newVolume * 100).rounded())
-                // Soloist has no volume of its own to come back to, so the level goes here as
-                // well as to the device: the next launch hands it back as `--initial-volume`.
+                // Kept as the level this Mac registers at on the next launch.
                 PlayerVolume.lastPercent = percent
                 Task {
                     try? await SpclientAPI().setVolume(

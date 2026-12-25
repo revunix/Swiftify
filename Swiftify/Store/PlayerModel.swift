@@ -38,12 +38,23 @@ final class PlayerModel {
     /// than worked out on each read, because the queue panel reads it once per row.
     private(set) var queueEntries = Queue(nil)
 
+    /// Whether this playback is Spotify's DJ context, including while a song from it plays.
+    var isDJActive: Bool {
+        queue?.contextUri == DJAPI.playlistURI || isDJNarrating
+    }
+
     /// Whether the DJ is talking: the row that plays is one of its spoken segments rather than a
     /// song. A segment has no track of its own in the store, so `lexicon_set_type` on the row is
     /// the only thing that names it, and the bar says so where a song's artist goes.
     var isDJNarrating: Bool {
         queue?.currentTrack?.isDJNarration ?? false
     }
+
+    /// The current DJ line's words while it speaks, for the DJ panel and the bar.
+    private(set) var djCaption: String?
+
+    /// Playback that went past a track or stopped over an error, for the bar's message.
+    private(set) var interruption: PlaybackInterruption?
 
     /// The active Connect device, or nil while none is. A transfer sets it ahead
     /// of the cluster; see `setActiveDevice(_:)`.
@@ -82,10 +93,10 @@ final class PlayerModel {
         connection?.deviceId
     }
 
-    /// The device that plays for this Mac: Spotify's Soloist (`SoloistEngine`), once it has
-    /// started. The session's own device is hidden and plays nothing.
+    /// The device that plays for this Mac: the session's own Connect device, which now plays
+    /// natively.
     var thisMacDeviceId: String? {
-        SoloistEngine.shared.deviceId
+        ownDeviceId
     }
 
     /// Whether this Mac plays: its player is the active device.
@@ -109,6 +120,12 @@ final class PlayerModel {
         }
         if snapshot.devices != reportedDevices {
             reportedDevices = snapshot.devices
+        }
+        if snapshot.djCaption != djCaption {
+            djCaption = snapshot.djCaption
+        }
+        if snapshot.interruption != interruption {
+            interruption = snapshot.interruption
         }
         // Every cluster report overrules a transfer's guess, including one that
         // names the device it named before: a transfer the target never took up

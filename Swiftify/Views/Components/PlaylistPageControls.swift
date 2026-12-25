@@ -18,6 +18,6 @@ final class PlaylistPageControls {
     var sortAscending = true
 
     enum SortColumn {
-        case title, artist, duration, added
+        case title, artist, plays, duration, added
     }
 }

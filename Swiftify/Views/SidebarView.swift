@@ -139,6 +139,7 @@ struct SidebarView: View {
 
     @State private var expandedFolders: Set<String> = []
     @State private var showNewPlaylist = false
+    @State private var showLocalFiles = false
     /// Which of a playlist's two rows the last click came from: its pin, or its row in the tree.
     /// The row clicked is the one marked, where before a pinned playlist always lit its pin — so a
     /// click on the row in the tree lit a row somewhere else in the sidebar.
@@ -259,6 +260,20 @@ struct SidebarView: View {
                     navigationLink(for: item)
                 }
 
+                // Local files and the offline cache open in a sheet: the main content router
+                // switches on `NavigationItem` in a file this feature does not change, so the row
+                // presents the page itself rather than adding a section the router cannot draw.
+                Button {
+                    showLocalFiles = true
+                } label: {
+                    HStack(spacing: 10) {
+                        SidebarIcon(systemName: "folder")
+                        Text("nav.local_files")
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+
                 // Pinned playlists are dragged into their own order, which is kept here and
                 // nowhere else: no query this app speaks carries Spotify's sidebar pin.
                 ForEach(pinnedPlaylists) { playlist in
@@ -329,6 +344,9 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
+        .sheet(isPresented: $showLocalFiles) {
+            LocalFilesView()
+        }
         // The list still owns the selection, so clicks and the keyboard work, but the system's
         // opaque accent fill is switched off and the rows draw the window's glass instead.
         .safeAreaInset(edge: .bottom) {

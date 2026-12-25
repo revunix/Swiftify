@@ -21,6 +21,8 @@ struct TrackContextMenu: View {
     @Environment(TrackService.self) private var trackService
     @Environment(PlaylistService.self) private var playlistService
 
+    @State private var offline = OfflineDownloads.shared
+
     @Binding var showNewPlaylistDialog: Bool
     /// The playlist picker, which the caller presents: a sheet cannot be opened from inside a
     /// `Menu`'s own content.
@@ -82,6 +84,33 @@ struct TrackContextMenu: View {
                 .favoriteToggle(isFavorited: isFavorited),
                 systemImage: isFavorited ? "heart.slash" : "heart",
             )
+        }
+
+        // Offline download: keep a decrypted copy in the cache playback already reads.
+        if offline.isDownloading(track.uri) {
+            Button {} label: {
+                Label("offline.downloading", systemImage: "arrow.down.circle.dotted")
+            }
+            .disabled(true)
+        } else if offline.isDownloaded(track.uri) {
+            Button(role: .destructive) {
+                offline.removeDownload(track.uri)
+            } label: {
+                Label("offline.remove_download", systemImage: "trash")
+            }
+        } else {
+            Button {
+                Task {
+                    do {
+                        try await offline.download(track: track)
+                    } catch {
+                        playbackViewModel.errorMessage = error.localizedDescription
+                    }
+                }
+            } label: {
+                Label("offline.download", systemImage: "arrow.down.circle")
+            }
+            .disabled(!track.isPlayable || !AudioDiskCache.isCacheable(track.uri))
         }
 
         // Playlist Management Section

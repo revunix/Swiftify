@@ -10,8 +10,6 @@ import SwiftUI
 struct SpeakersView: View {
     @Environment(PlayerModel.self) private var player
     @Environment(PlaybackViewModel.self) private var playbackViewModel
-    @Environment(\.openSettings) private var openSettings
-    @AppStorage(SoloistEngine.setUpKey) private var soloistIsSetUp = false
 
     /// Wide enough for a device's name and its volume without wrapping.
     private static let cardMinimum: CGFloat = 320
@@ -47,12 +45,6 @@ struct SpeakersView: View {
                         .padding(.top, 10)
                 }
 
-                if !soloistIsSetUp {
-                    soloistCard
-                        .padding(.horizontal, 28)
-                        .padding(.top, 18)
-                }
-
                 SectionHeader(Text("speakers.spotify_connection"))
                 ConnectionCard {
                     await playbackViewModel.forceReinitialize()
@@ -64,38 +56,6 @@ struct SpeakersView: View {
         .playerBarClearance()
     }
 
-    /// Soloist is what this Mac plays with, so without it this Mac is absent from the cards
-    /// above — the absence is the indicator, and this is the way to where it is set up.
-    private var soloistCard: some View {
-        Button {
-            openSettings()
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "laptopcomputer.slash")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("speakers.set_up_soloist")
-                        .font(.headline)
-                    Text("speakers.soloist_hint")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(16)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .glassCard(cornerRadius: 14)
-    }
 }
 
 /// A Connect device as a card: its symbol, its name over its type, a tick while it plays, and its

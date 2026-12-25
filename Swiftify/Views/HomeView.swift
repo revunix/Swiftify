@@ -297,36 +297,55 @@ private struct YourDJCard: View {
     var size = Artwork.cardSize
 
     @Environment(PlaybackViewModel.self) private var playbackViewModel
+    @State private var showsDJRequest = false
 
     var body: some View {
-        Button {
-            Task { await playbackViewModel.play(uri: playlist.uri) }
-        } label: {
-            VStack(spacing: 8) {
-                Artwork.card(playlist.images, size: size, symbol: "dot.radiowaves.left.and.right")
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(9)
-                            .background(.regularMaterial, in: .circle)
-                            .padding(8)
-                    }
+        ZStack(alignment: .topTrailing) {
+            Button {
+                Task { await playbackViewModel.play(uri: playlist.uri) }
+            } label: {
+                VStack(spacing: 8) {
+                    Artwork.card(playlist.images, size: size, symbol: "dot.radiowaves.left.and.right")
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(9)
+                                .background(.regularMaterial, in: .circle)
+                                .padding(8)
+                        }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(playlist.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(playlist.name)
+                            .font(.headline)
                             .lineLimit(1)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
+                    .frame(width: size, alignment: .leading)
                 }
-                .frame(width: size, alignment: .leading)
             }
+            .buttonStyle(.plain)
+
+            Button {
+                showsDJRequest = true
+            } label: {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(7)
+                    .background(.regularMaterial, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .padding(8)
+            .help("dj.ask_title")
+            .accessibilityLabel("dj.ask_title")
         }
-        .buttonStyle(.plain)
+        .sheet(isPresented: $showsDJRequest) {
+            DJRequestSheet()
+        }
     }
 
     /// What the shelf says under the name. Spotify sends "DJ" as both for the DJ, and a line

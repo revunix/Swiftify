@@ -18,6 +18,8 @@ struct TrackInfoView: View {
     @Environment(NavigationCoordinator.self) private var navigationCoordinator
     @Environment(\.dismiss) private var dismiss
 
+    @State private var showsCredits = false
+
     private var album: Album? {
         track.albumId.flatMap { store.albums[$0] }
     }
@@ -76,6 +78,11 @@ struct TrackInfoView: View {
             }
 
             HStack {
+                Button("credits.title") {
+                    showsCredits = true
+                }
+                .buttonStyle(.bordered)
+
                 Spacer()
                 Button("action.done") {
                     dismiss()
@@ -86,6 +93,9 @@ struct TrackInfoView: View {
         }
         .padding(24)
         .frame(width: 440)
+        .sheet(isPresented: $showsCredits) {
+            CreditsView(track: track)
+        }
         .task {
             // A playlist's rows carry their album's name but not its date; the page fetches it.
             guard let albumId = track.albumId,

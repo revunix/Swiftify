@@ -53,6 +53,13 @@ nonisolated struct SpotifyCredentials: Sendable {
     let pause: Pause
     /// The pauses before a read is asked for again, one per retry: a page's.
     var retryPauses: [Duration] = [.seconds(1), .seconds(3)]
+    /// Refreshes the bearer on a 401 that is not about expiry, as PlayPlay's license endpoint
+    /// can answer. Nil in stubbed credentials, whose token never changes.
+    var refreshAccessToken: (@Sendable () async throws -> Void)?
+    /// The desktop-shaped Client-Token for PlayPlay and DJ, and its invalidation. Nil in
+    /// stubbed credentials, which then keep using the general client token.
+    var desktopClientToken: (@Sendable () async throws -> String)?
+    var invalidateDesktopClientToken: (@Sendable () async -> Void)?
 
     /// Signs a request as the desktop client: both credentials, and the headers naming which
     /// client is asking. Both, always — the bearer identifies the user, the client token the
@@ -72,8 +79,14 @@ nonisolated struct SpotifyCredentials: Sendable {
         accessToken: { try await KeymasterSession.shared.accessToken() },
         clientToken: { try await ClientTokenProvider.shared.token() },
         invalidateClientToken: invalidateShared,
-        transport: { try await URLSession.shared.data(for: $0) },
+        transport: {
+            let session = await MainActor.run { ProxySession.shared.current }
+            return try await session.data(for: $0)
+        },
         pause: { try await Task.sleep(for: $0) },
+        refreshAccessToken: { try await KeymasterSession.shared.forceRefresh() },
+        desktopClientToken: { try await PlaybackClientTokenProvider.shared.token() },
+        invalidateDesktopClientToken: { await PlaybackClientTokenProvider.shared.invalidate() },
     )
 
     /// Signs a request and sends it, naming the client token it carried.
