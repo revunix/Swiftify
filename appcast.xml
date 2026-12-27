@@ -6,6 +6,23 @@
         <description>Swiftify updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.2.0</title>
+            <link>https://github.com/revunix/Swiftify</link>
+            <sparkle:version>14</sparkle:version>
+            <sparkle:shortVersionString>2.2.0</sparkle:shortVersionString>
+            <pubDate>Sun, 27 Dec 2026 19:20:07 +0000</pubDate>
+            <description sparkle:format="markdown">### Added
+- **Swiftify plays on this Mac itself, without Soloist.** A native AVAudioEngine pipeline streams from spclient, licenses and decrypts PlayPlay locally, and decodes FLAC (including 24-bit), Ogg Vorbis and MP3 with Core Audio. Spotify allows automatic quality to pick the best format, up to lossless, and falls back when a format is refused. This Mac registers as a visible Spotify Connect player named Swiftify, with its own queue, handover, auto-advance and active-device state; the old Soloist engine, its key and its downloader are gone (`SwiftLibrespot/Audio/`, `SwiftLibrespot/Public/LibrespotClient.swift`, `PlayPlay/`, `SpotifyPlayer.swift`).
+- **Spotify DJ, with requests.** Your DJ starts from Home. The player bar shows a DJ indicator that lights up while the DJ speaks and opens the DJ panel with the live words, Auto-skip voice, Skip speech and Let DJ pick, suggestions and a request field; the Home card's speech-bubble button opens the same panel (`DJ/`, `DJPanelView`, `DJInspectorView`, `DJRequestSheet`, `NowPlayingBarView`, `HomeView`).
+- **Native audio shaping.** A 12-band equalizer with presets, auto preamp and peak limiter, effects (Underwater, Lo-Fi, Telephone, Echo, Chorus, Reverb), and a live 16-band spectrum run on this Mac's own audio path; DJ narration stays dry. Tracks with Spotify audio attributes show a small BPM/Camelot-key badge in the player bar (`Audio/`, `AudioEffectsSettingsView`, `TrackAttributesService`).
+- **Richer lyrics.** Spotify and LRCLIB lyrics now offer line, word and fill highlighting, furigana above kanji, and optional Latin romanization for Japanese, Korean and Chinese (`Lyrics/`, `LyricsView`).
+- **Local Files and Offline Downloads.** Play audio files from your Mac through the native player (local files stay out of Connect), and save Spotify tracks for offline playback from the track menu; a Local Files sheet manages both (`LocalMedia/`, `LocalFilesView`).
+- **Song credits and play reporting.** A track's info sheet opens Spotify's grouped Credits modal with artist links (`PathfinderCredits`, `CreditsView`). Completed plays from this Mac are reported to Spotify's history and presence services after 30 seconds or half the track, so Recents, Last.fm and stats stay in step (`Reporting/`).
+- **Integrations, themes and a desktop widget.** Discord Rich Presence (bring your own Discord application ID), a Liquid Glass menu-bar mini player, global transport hotkeys, launch at login, and HTTP/SOCKS5 proxy settings with Keychain-stored credentials (`Integrations/`, `MenuBarPlayerView`). Native Liquid Glass theme palettes, custom accent colours and a safe `--swiftify-*` CSS custom-properties override (`Theme/`). Small, medium and large desktop widgets show the cover, song and artist, and play/pause, previous and next, over a loopback bridge to the app (`SwiftifyWidgets/`, `WidgetShared/`, `WidgetBridgeServer`).</description>
+            <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/revunix/Swiftify/releases/download/v2.2.0/Swiftify-2.2.0.zip" length="21813018" type="application/octet-stream" sparkle:edSignature="aQEU7c+zvwpOWPoFwa0YhwouDgR+iaUi6lwVKcv39qza9AZMiQkzEF4ouLWN5dXg4sITST6OphgEokRx5FLzBA==" />
+        </item>
+        <item>
             <title>Version 2.1.0</title>
             <link>https://github.com/revunix/Swiftify</link>
             <sparkle:version>13</sparkle:version>
