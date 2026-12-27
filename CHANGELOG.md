@@ -5,7 +5,7 @@ All notable changes to Swiftify will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-27
 
 ### Added
 - **Swiftify plays on this Mac itself, without Soloist.** A native AVAudioEngine pipeline streams from spclient, licenses and decrypts PlayPlay locally, and decodes FLAC (including 24-bit), Ogg Vorbis and MP3 with Core Audio. Spotify allows automatic quality to pick the best format, up to lossless, and falls back when a format is refused. This Mac registers as a visible Spotify Connect player named Swiftify, with its own queue, handover, auto-advance and active-device state; the old Soloist engine, its key and its downloader are gone (`SwiftLibrespot/Audio/`, `SwiftLibrespot/Public/LibrespotClient.swift`, `PlayPlay/`, `SpotifyPlayer.swift`).
